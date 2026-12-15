@@ -11,6 +11,11 @@ export default defineConfig({
       globPatterns:["**/*.{html,js,css,png,jpg,webp,svg,webmanifest}"],
       navigateFallbackDenylist:[/^\/api\//,/^\/privacy\.html/]}
   })],
+  build: {
+    rolldownOptions: {
+      output: { codeSplitting: { groups: [{ name: "calendar", test: /constants\/calendar\.json$/ }] } },
+    },
+  },
   server: {
     port: 5173,
     proxy: {
