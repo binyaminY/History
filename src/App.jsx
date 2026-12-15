@@ -86,6 +86,20 @@ export default function App() {
     } catch {}
     return base;
   });
+  const [aiConsent,setConsent] = useState(()=>{
+    try { return localStorage.getItem("hm_ai_consent_v1")==="yes"; } catch { return false; }
+  });
+  function changeConsent(value) {
+    setConsent(value);
+    try { localStorage.setItem("hm_ai_consent_v1",value?"yes":"no"); } catch {}
+  }
+  useEffect(()=>{
+    const sync = e=>{
+      if(e.key==="hm_ai_consent_v1" || e.key===null) setConsent(e.newValue==="yes");
+    };
+    window.addEventListener("storage",sync);
+    return ()=>window.removeEventListener("storage",sync);
+  },[]);
   const setPref = (k, v) => setPrefs(p => ({ ...p, [k]: v }));
 
   const isHe = lang === "he";
@@ -192,6 +206,7 @@ export default function App() {
   }, [prefs]);
 
   const resetPrefs = () => {
+    changeConsent(false);
     setPrefs({ ...DEFAULT_PREFS });
     setThemePref("system");
   };
@@ -291,7 +306,7 @@ export default function App() {
       <main id="main" tabIndex={-1} style={{ flex:1, display:"flex", flexDirection:"column", outline:"none", position:"relative", zIndex:1 }}>
       {screen === "home" && <HomeScreen dashboard={<Learning {...{lang,events,progress,day}} open={openModal} dailyQuiz={()=>{go("quiz"); setStartDaily(true);}} />} lang={lang} events={events} level={level} onOpenEvent={openModal} />}
       {screen === "timeline" && <TimelineScreen lang={lang} events={events} level={level} onOpenEvent={openModal} />}
-      {screen === "chat" && <ChatScreen key={lang + (chatTopic?.id || "")} lang={lang} topic={chatTopic && { ...chatTopic, name: events.find(x => x.id === chatTopic.id)?.name || chatTopic.name }} onClearTopic={() => go("chat")} events={events} startItem={startItem} onStartConsumed={() => setStartItem(null)} />}
+      {screen === "chat" && <ChatScreen aiConsent={aiConsent} changeConsent={changeConsent} key={lang + (chatTopic?.id || "")} lang={lang} topic={chatTopic && { ...chatTopic, name: events.find(x => x.id === chatTopic.id)?.name || chatTopic.name }} onClearTopic={() => go("chat")} events={events} startItem={startItem} onStartConsumed={() => setStartItem(null)} />}
       {screen === "saved" && <SavedScreen lang={lang} events={events} onOpenEvent={openModal} saved={saved} onRemove={removeItem} />}
       {screen === "quiz" && <QuizScreen startDaily={startDaily} key={lang} day={day} progress={progress} finish={(id,score,daily,difficulty)=>update(p=>record(p,id,dayNumber(),score,daily,difficulty))} lang={lang} events={events} onOpenEvent={openModal} />}
       </main>
@@ -307,7 +322,7 @@ export default function App() {
         />
       )}
 
-      <SettingsPanel events={events} open={settingsOpen} onClose={() => setSettingsOpen(false)} isHe={isHe}
+      <SettingsPanel aiConsent={aiConsent} changeConsent={changeConsent} events={events} open={settingsOpen} onClose={() => setSettingsOpen(false)} isHe={isHe}
         prefs={prefs} setPref={setPref} themePref={themePref} setThemePref={setThemePref} onReset={resetPrefs} />
 
       <AskPopup

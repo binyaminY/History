@@ -70,7 +70,7 @@ function Switch({ checked, onChange, label, hint, id }) {
   );
 }
 
-export default function SettingsPanel({ events, open, onClose, isHe, prefs, setPref, themePref, setThemePref, onReset }) {
+export default function SettingsPanel({ aiConsent, changeConsent, events, open, onClose, isHe, prefs, setPref, themePref, setThemePref, onReset }) {
   const s = STR[isHe ? "he" : "en"];
   const panelRef = useRef(null);
   const closeRef = useRef(null);
@@ -155,6 +155,12 @@ export default function SettingsPanel({ events, open, onClose, isHe, prefs, setP
         <Switch id="hm-s-motion" checked={prefs.motion} onChange={v => setPref("motion", v)} label={s.motion} hint={s.motionHint} />
         <Switch id="hm-s-art" checked={prefs.art} onChange={v => setPref("art", v)} label={s.art} hint={s.artHint} />
 
+        <div style={{marginTop:18,lineHeight:1.55}}>
+          <strong>{isHe?"פרטיות בצ׳אט":"Chat privacy"}</strong>
+          {aiConsent ? <button className="hm-action" onClick={()=>changeConsent(false)}>
+            {isHe?"ביטול אישור לשליחת שאלות AI":"Revoke AI chat permission"}
+          </button> : <p role="status">{isHe?"נבקש אישור לפני שליחת שאלת AI.":"We’ll ask before sending an AI question."}</p>}
+        </div>
         <MobileTools events={events} he={isHe} />
         <button onClick={onReset} style={{
           marginTop:18, width:"100%", padding:"12px", borderRadius:12, cursor:"pointer", fontFamily:"inherit",

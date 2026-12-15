@@ -3,7 +3,7 @@ import { officeAnswer } from "../officeAnswer";
 import { useState, useEffect, useRef, useMemo } from "react";
 import T from "../constants/theme";
 import TX from "../constants/translations";
-import { askHistoryAI } from "../api/claude";
+import { askHistoryAI, readQuota } from "../api/claude";
 import Spinner from "../components/Spinner";
 
 const MAX_QUESTION = 300;
@@ -25,7 +25,7 @@ function shuffle(list) {
   return copy;
 }
 
-export default function ChatScreen({ lang, topic = null, onClearTopic, events = [], startItem = null, onStartConsumed }) {
+export default function ChatScreen({ aiConsent, changeConsent, lang, topic = null, onClearTopic, events = [], startItem = null, onStartConsumed }) {
   const isHe = lang === "he";
   const tx = TX[lang];
   const [faq, setFaq] = useState(null);
@@ -91,8 +91,28 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
     onStartConsumed?.();
   }, [startItem]);
 
-  const send = async (text) => {
-    const question = (text ?? input).trim().slice(0, MAX_QUESTION);
+  const dialog = useRef(null);
+  const [quota,setQuota] = useState(null);
+  useEffect(()=>{
+    if (loading) return;
+    let active = true;
+    const refresh = ()=>readQuota().then(data=>{
+      if (active && Number.isInteger(data?.limit)) setQuota(data);
+    }).catch(()=>{if(active) setQuota(null);});
+    refresh();
+    const nextDay = Date.parse(new Date().toISOString().slice(0,10)) + 86401000;
+    let timer = setTimeout(()=>{ refresh(); timer=setInterval(refresh,86400000); },nextDay-Date.now());
+    window.addEventListener("focus",refresh);
+    window.addEventListener("online",refresh);
+    return ()=>{
+      active=false;
+      clearTimeout(timer);
+      window.removeEventListener("focus",refresh);
+      window.removeEventListener("online",refresh);
+    };
+  },[loading]);
+  const send = async (approved=false) => {
+    const question = input.trim().slice(0, MAX_QUESTION);
     if (!question || loading) return;
 
     const local = officeAnswer(question, lang);
@@ -112,9 +132,10 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
       window.alert(isHe ? "אין חיבור לרשת. אפשר לבחור שאלה מוכנה." : "Offline. Choose a prepared question.");
       return;
     }
-    if (!window.confirm(isHe ?
-      "נשלח מילות חיפוש מהשאלה לוויקיפדיה. כדי לקבל תשובת AI נשלח דרך השרת שלנו ל־Groq את תקצירי החיפוש, השאלה, עד ארבע הודעות קודמות, הנושא, השפה ורמת הקושי. אל תכללו מידע אישי. התשובה עשויה להיות שגויה. לשלוח?" :
-      "Send keywords to Wikipedia and send the excerpts, your question, up to four previous messages, topic, language and difficulty via our server to Groq for an AI answer? Avoid personal details. Answers may be incorrect.")) return;
+    if (!aiConsent && !approved) {
+      dialog.current.showModal();
+      return;
+    }
 
     const history = messages
       .filter(m => !m.error && !m.loading)
@@ -128,7 +149,7 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
       const related = faq ? faq.searchQuestions(question, lang, topic?.id || null).filter(x => x.score >= 0.34 && !asked.has(x.id)).slice(0, 3) : [];
       setMessages(m => [...m.slice(0, -1), { role:"ai", text:answer, related, sources }]);
     } catch (err) {
-      setMessages(m => [...m.slice(0, -1), { role:"ai", text: sources.length ? (isHe ? "הצ׳אט לא זמין כרגע. אפשר לקרוא את תוצאות החיפוש בוויקיפדיה." : "Chat unavailable. Read the Wikipedia search results below.") : err?.userMessage || tx.error, error:true, sources }]);
+      setMessages(m => [...m.slice(0, -1), { role:"ai", text: err?.userMessage || (sources.length ? (isHe ? "הצ׳אט לא זמין כרגע. אפשר לקרוא את תוצאות החיפוש בוויקיפדיה." : "Chat unavailable. Read the Wikipedia search results below.") : tx.error), error:true, sources }]);
     }
     setLoading(false);
   };
@@ -236,6 +257,22 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
       </div>
 
       <div style={{ borderTop:`1px solid ${T.border}`, padding:"12px 20px", paddingBottom:"max(12px, calc(12px + env(safe-area-inset-bottom)))", background:T.surface, flexShrink:0 }}>
+        <dialog className="hm-consent" ref={dialog} aria-labelledby="ai-consent-title">
+          <h2 id="ai-consent-title">{isHe?"לפני השאלה הראשונה":"Before your first question"}</h2>
+          <p>{isHe?"נשלח מילות חיפוש לוויקיפדיה. כדי לנסח תשובה, נעביר דרך השרת שלנו ל־Groq את השאלה, עד ארבע הודעות קודמות, תקצירי החיפוש, הנושא, השפה ורמת הקושי.":"We send keywords to Wikipedia. Our server sends your question, up to four previous messages, search excerpts, topic, language and difficulty to Groq to generate an answer."}</p>
+          <p>{isHe?"הימנעו משיתוף פרטים אישיים. האישור יישמר בדפדפן זה וניתן לבטל אותו בהגדרות.":"Avoid personal details. Permission is saved in this browser and can be revoked in Settings."}</p>
+          <div>
+            <button onClick={()=>{dialog.current.close();changeConsent(true);send(true);}}>{isHe?"אישור ושליחה":"Allow and send"}</button>
+            <button onClick={()=>dialog.current.close()}>{isHe?"ביטול":"Cancel"}</button>
+          </div>
+        </dialog>
+        {quota && <div className="hm-quota" role="status">
+          <strong>{quota.siteFull ? (isHe?"המכסה היומית של האתר מלאה":"Site limit reached today") :
+            Number.isInteger(quota.remaining) ?
+              (isHe?`שאלות AI שנותרו היום: ${quota.remaining} מתוך ${quota.limit}`:`AI questions left today: ${quota.remaining} of ${quota.limit}`) :
+              (isHe?`עד ${quota.limit} שאלות AI ביום`:`Up to ${quota.limit} AI questions daily`)}</strong>
+          <span>{isHe?"לכתובת IP · איפוס בחצות UTC · שאלות מוכנות ללא הגבלה":"Per IP · Resets at midnight UTC · Unlimited prepared questions"}</span>
+        </div>}
         {similar.length > 0 && (
           <div style={{ maxHeight:"15dvh", overflowY:"auto", maxWidth:640, margin:"0 auto 8px" }}>
             <div style={{ ...label, marginBottom:6 }}>{tx.similarLabel}</div>

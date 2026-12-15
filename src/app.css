@@ -97,3 +97,12 @@ html[data-contrast="high"] button, html[data-contrast="high"] [role="button"] { 
 @media (min-width: 641px) {
   .hm-nav { backdrop-filter: blur(20px); }
 }
+.hm-quota {display:flex;flex-wrap:wrap;gap:3px 12px;justify-content:space-between;max-width:640px;margin:0 auto 8px;color:var(--hm-text-dim);font-size:.74rem}
+.hm-quota strong {color:var(--hm-accent)}
+.hm-consent {margin:auto;padding:24px;width:min(430px,92vw);max-height:88dvh;border:1px solid var(--hm-border);border-radius:20px;color:var(--hm-text);background:var(--hm-surface);line-height:1.6}
+.hm-consent::backdrop {background:#0b173866}
+.hm-consent h2 {font-size:1.2rem}
+.hm-consent p {font-size:.9rem;margin:12px 0}
+.hm-consent div {display:flex;gap:10px;margin-top:20px}
+.hm-consent button {background:var(--hm-accent-soft);color:var(--hm-accent);font:inherit;font-weight:700;cursor:pointer;padding:10px 16px;border:none;border-radius:12px}
+.hm-consent button:first-child {background:var(--hm-accent);color:var(--hm-on-accent)}

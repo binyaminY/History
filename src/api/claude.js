@@ -12,6 +12,7 @@ async function postChat(payload) {
         url:new URL("/api/chat",base).href, headers:{"Content-Type":"application/json"},
         data:payload,connectTimeout:5000,readTimeout:25000
       });
+      if (payload.kind==="quota" && status===200) return data;
       if(status!==200 || !data?.text) throw Object.assign(new Error(),{userMessage:data?.error});
       return data.text;
     }
@@ -20,6 +21,7 @@ async function postChat(payload) {
       headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
     });
     const data = await response.json();
+    if (payload.kind==="quota" && response.ok) return data;
     if (!response.ok || !data.text) throw Object.assign(new Error("Chat failed"), {userMessage:data.error});
     return data.text;
   } catch (error) {
@@ -34,3 +36,5 @@ export function askHistoryAI({ lang, topic, question, history = [], sources = []
   try { difficulty = JSON.parse(localStorage.getItem("hm_progress"))?.difficulty ?? 1; } catch {}
   return postChat({ difficulty,kind: "chat", lang, topic: topic || "", question, history, sources });
 }
+
+export const readQuota = () => postChat({kind:"quota"});

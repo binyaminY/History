@@ -50,3 +50,12 @@ test("past officeholders are not intercepted by current-office fallback",()=>{
   assert.equal(officeAnswer("מי ראש הממשלה הראשון של ישראל?", "he"), null);
   assert.equal(officeAnswer("Who is the previous prime minister of Israel?", "en"), null);
 });
+
+test("quota reads daily usage without reserving a question",async t=>{
+  t.mock.property(process,"env",{...process.env,UPSTASH_REDIS_REST_URL:"https://mock.invalid",UPSTASH_REDIS_REST_TOKEN:"mock"});
+  const mock=t.mock.method(globalThis,"fetch",async()=>Response.json([{result:["3", "4"]}]));
+  const reply=await handler({method:"POST",headers:{},body:{kind:"quota"}},{setHeader(){},json:v=>v});
+  assert.equal(reply.remaining,reply.limit-3);
+  assert.equal(reply.siteFull,false);
+  assert.deepEqual(JSON.parse(mock.mock.calls[0].arguments[1].body).map(x=>x[0]),["MGET"]);
+});

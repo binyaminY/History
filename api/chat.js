@@ -60,7 +60,7 @@ async function redisPipeline(commands) {
 }
 
 function clientIp(req) {
-  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const fwd = String(req.headers?.["x-forwarded-for"] || "").split(",")[0].trim();
   return fwd || req.socket?.remoteAddress || "unknown";
 }
 
@@ -102,6 +102,27 @@ export default async function handler(req, res) {
   const body = req.body && typeof req.body === "object" ? req.body : null;
   if (!body) return res.status(400).json({ error: "Invalid request" });
 
+  const day = new Date().toISOString().slice(0, 10);
+  const ipKey = `rl:ip:chat:${clientIp(req)}:${day}`;
+  const globalKey = `rl:global:${day}`;
+  if (body.kind === "quota") {
+    res.setHeader("Cache-Control","private, no-store");
+    const quota = {limit:IP_DAILY_LIMIT,day};
+    if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN)
+      return res.json(quota);
+    try {
+      const [reply] = await redisPipeline([["MGET",ipKey,globalKey]]);
+      if (Array.isArray(reply?.result) && reply.result.length === 2) {
+        const [used, total] = reply.result.map(Number);
+        if (Number.isFinite(used) && Number.isFinite(total)) {
+          quota.remaining = Math.max(0, IP_DAILY_LIMIT-used);
+          quota.siteFull = total >= GLOBAL_DAILY_LIMIT;
+        }
+      }
+    } catch { /* The limit is still known if usage is temporarily unavailable. */ }
+    return res.json(quota);
+  }
+
   // Only the chat question is accepted. The instructions given to the model live on the server,
   // so the endpoint cannot be used as a free general-purpose AI.
   const input = body.kind === "chat" ? parseChat(body) : null;
@@ -120,9 +141,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    const day = new Date().toISOString().slice(0, 10);
-    const ipKey = `rl:ip:chat:${clientIp(req)}:${day}`;
-    const globalKey = `rl:global:${day}`;
     // Reserve both limits together only when both have room.
     const [reply] = await redisPipeline([["EVAL", `
       for i=1,2 do
