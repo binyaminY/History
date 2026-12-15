@@ -2,28 +2,49 @@ import { useState, useEffect } from "react";
 import { places, round, startYear } from "../places";
 import { dailyTopic } from "../progress";
 
+import {datePage,loadEvent} from "../api/today";
+
 function Today({lang,day}) {
-  const date = new Date(day*86400000);
-  const name = date.toLocaleDateString(lang,{day:"numeric",month:"long",timeZone:"UTC"});
-  const path = date.toISOString().slice(5,10).replace("-","/");
-  const [event,setEvent] = useState(null);
+  const he=lang==="he";
+  const name=datePage(day,lang);
+  const key="hm_today_"+lang;
+  const [event,setEvent]=useState(()=>{
+    try {
+      const saved=JSON.parse(localStorage.getItem(key));
+      if(saved?.day===day && typeof saved.text==="string" && typeof saved.year==="string") return saved;
+    } catch {}
+    return null;
+  });
+  const [retry,setRetry]=useState(0);
+  const [failed,setFailed]=useState(false);
   useEffect(()=>{
+    if(event) return;
+    let active=true;
     const controller=new AbortController();
-    const timer=setTimeout(()=>controller.abort(),7000);
-    fetch("https://"+lang+".wikipedia.org/api/rest_v1/feed/onthisday/events/"+path,{signal:controller.signal})
-      .then(r=>r.json()).then(data=>{
-        const rows=data.events?.filter(x=>x.year>0 && x.text);
-        if(rows?.length) setEvent(rows[day%rows.length]);
-      }).catch(()=>{}).finally(()=>clearTimeout(timer));
-    return ()=>{controller.abort();clearTimeout(timer);};
-  },[lang,path,day]);
-  const page = lang==="he" ? date.getUTCDate()+"_ב"+date.toLocaleDateString("he",{month:"long",timeZone:"UTC"}) :
-    date.toLocaleDateString("en-US",{month:"long",day:"numeric",timeZone:"UTC"}).replace(" ","_");
-  return <article>
-    <strong>{name}</strong>
-    {event && <p>{event.year} · {event.text}</p>}
-    <a target="_blank" rel="noreferrer" href={"https://"+lang+".wikipedia.org/wiki/"+page}>{lang==="he"?"אירועי היום בוויקיפדיה":"This day on Wikipedia"}</a>
-    {event && <small> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA</a></small>}
+    const timer=setTimeout(()=>controller.abort(),8000);
+    const refresh=()=>setRetry(n=>n+1);
+    window.addEventListener("online",refresh);
+    setFailed(false);
+    loadEvent(day,lang,controller.signal).then(row=>{
+      if(!active) return;
+      if(!row) return setFailed(true);
+      setEvent(row);
+      try { localStorage.setItem(key,JSON.stringify({...row,day})); } catch {}
+    }).catch(()=>{if(active) setFailed(true)}).finally(()=>clearTimeout(timer));
+    return ()=>{
+      active=false;
+      clearTimeout(timer);
+      controller.abort();
+      window.removeEventListener("online",refresh);
+    };
+  },[day,lang,key,event,retry]);
+  return <article className="hm-today" aria-live="polite">
+    <h2>{he?"היום בהיסטוריה":"On this day"} · {name}</h2>
+    {event ? <p><strong>{event.year}</strong> · {event.text}</p> :
+      failed ? <button onClick={()=>setRetry(n=>n+1)}>{he?"האירוע לא נטען · נסו שוב":"Could not load event · Retry"}</button> :
+      <p>{he?"טוענים אירוע…":"Loading event…"}</p>}
+    <small><a target="_blank" rel="noreferrer" href={"https://"+lang+".wikipedia.org/wiki/"+encodeURIComponent(name.replaceAll(" ","_"))}>{he?"לאירועים נוספים בוויקיפדיה":"More events on Wikipedia"}</a>
+    {event && <> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></>}</small>
   </article>;
 }
 
@@ -56,7 +77,7 @@ export default function Learning({lang,events,progress:p,day,open,dailyQuiz}){
   const last=events.find(x=>x.id===p.last);
   const review=events.find(x=>x.id===p.review);
   const streak=p.day>=day-1?p.streak:0;
-  const titles=[t("היום בהיסטוריה","On this day"),t("מסלולי למידה","Learning paths"),t("מפה","Map"),t("השוואה","Compare"),t("סדרו בזמן","Chronology"),t("הישגים","Badges")];
+  const titles=[t("מסלולי למידה","Learning paths"),t("מפה","Map"),t("השוואה","Compare"),t("סדרו בזמן","Chronology"),t("הישגים","Badges")];
   const topic=id=>events.find(x=>x.id===id);
   const [lat,lon,he,en]=places[first] || places.egypt;
   function select(id,change,label){
@@ -71,6 +92,7 @@ export default function Learning({lang,events,progress:p,day,open,dailyQuiz}){
     [(p.longest||streak)>=3,t("שלושה ימים ברצף","Three-day streak")]
   ];
   return <section className="hm-tools hm-learn">
+    <Today key={lang+day} {...{day,lang}}/>
     <div className="hm-row hm-spread">
       <h2>{t("הלמידה שלי","My learning")}</h2>
       <small>{streak} {t("ימים ברצף","day streak")} · {p.points} {t("נקודות","points")} · {completed}/{events.length} {t("נושאים בחידונים","topics quizzed")}</small>
@@ -83,25 +105,24 @@ export default function Learning({lang,events,progress:p,day,open,dailyQuiz}){
     </div>
     <div className="hm-row">{titles.map((title,i)=><button className="plain" key={i} aria-expanded={tool===i} onClick={()=>setTool(tool===i?-1:i)}>{title}</button>)}</div>
     {tool>=0 && <div className="hm-panel">
-      {tool===0 && <Today key={lang+day} {...{day,lang}}/>}
-      {tool===1 && <>
-        <select aria-label={titles[1]} value={route[0].era} onChange={e=>setEra(e.target.value)}>{eras.map(x=><option key={x}>{x}</option>)}</select>
+      {tool===0 && <>
+        <select aria-label={titles[0]} value={route[0].era} onChange={e=>setEra(e.target.value)}>{eras.map(x=><option key={x}>{x}</option>)}</select>
         <p>{t("קראו לפי הסדר והשלימו חידון בכל נושא","Read in order and finish a quiz on each topic")}</p>
         <div className="hm-row">{route.map((e,i)=><button key={e.id} onClick={()=>open(e.id)}>{p.best[e.id]!=null?"✓ ":i+1+". "}{e.name}</button>)}</div>
       </>}
-      {tool===2 && <>
-        <div className="hm-row">{select(first,pick,titles[2])}<button onClick={()=>open(first)}>{t(he,en)} · {topic(first)?.year}</button></div>
+      {tool===1 && <>
+        <div className="hm-row">{select(first,pick,titles[1])}<button onClick={()=>open(first)}>{t(he,en)} · {topic(first)?.year}</button></div>
         <p>{t("מקום מרכזי בנושא על מפת ימינו","A key location on a present-day map")}</p>
         <iframe loading="lazy" title={t(he,en)} src={"https://www.openstreetmap.org/export/embed.html?bbox="+[lon-2,lat-1,lon+2,lat+1].join(",")+"&layer=mapnik&marker="+lat+","+lon}/>
       </>}
-      {tool===3 && <div className="hm-pair">{[first,second].map((id,i)=><article key={i}>
-        {select(id,i?compare:pick,titles[3]+" "+(i+1))}
+      {tool===2 && <div className="hm-pair">{[first,second].map((id,i)=><article key={i}>
+        {select(id,i?compare:pick,titles[2]+" "+(i+1))}
         <strong>{topic(id)?.year} · {topic(id)?.era}</strong>
         <p>{topic(id)?.desc}</p>
         <button onClick={()=>open(id)}>{t("לקריאה","Read topic")}</button>
       </article>)}</div>}
-      {tool===4 && <OrderGame key={lang} {...{events,t}}/>}
-      {tool===5 && <>{badges.map(([earned,name])=><p key={name}>{earned?"🏅":"○"} {name}</p>)}<small>{t("ההתקדמות נשמרת בדפדפן זה","Progress is saved in this browser")}</small></>}
+      {tool===3 && <OrderGame key={lang} {...{events,t}}/>}
+      {tool===4 && <>{badges.map(([earned,name])=><p key={name}>{earned?"🏅":"○"} {name}</p>)}<small>{t("ההתקדמות נשמרת בדפדפן זה","Progress is saved in this browser")}</small></>}
     </div>}
   </section>;
 }
