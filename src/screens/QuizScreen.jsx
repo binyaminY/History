@@ -1,4 +1,8 @@
-import { useState } from "react";
+import {Capacitor} from "@capacitor/core";
+import {Haptics,ImpactStyle} from "@capacitor/haptics";
+import {Share} from "@capacitor/share";
+import { dailyTopic } from "../progress";
+import { useState, useEffect, useRef } from "react";
 import T from "../constants/theme";
 import TX from "../constants/translations";
 import { buildQuiz } from "../quiz/buildQuiz";
@@ -9,7 +13,7 @@ import SectionLabel from "../components/SectionLabel";
 const POINTS = 2;
 
 // A quiz made from the topic's own data: instant, works offline, and uses no AI.
-export default function QuizScreen({ lang, events, onOpenEvent }) {
+export default function QuizScreen({ startDaily, lang, events, onOpenEvent, day, progress, finish }) {
   const isHe = lang === "he";
   const tx = TX[lang];
 
@@ -21,29 +25,50 @@ export default function QuizScreen({ lang, events, onOpenEvent }) {
   const [answers, setAnswers] = useState([]);
   const [showReview, setShowReview] = useState(false);
 
+  const [difficulty,setDifficulty] = useState(progress.difficulty ?? 1);
+  const [daily,setDaily] = useState(null);
+  const [failed,setFailed] = useState(false);
+  const today = dailyTopic(events,day);
   const total = questions.length;
   const score = answers.filter(a => a.right).length * POINTS;
   const maxScore = total * POINTS;
 
-  const startQuiz = async (id) => {
-    setEventId(id); setPhase("loading");
-    const mod = await import("../constants/faq/index.js");
-    const event = events.find(x => x.id === id);
-    const qs = buildQuiz({ lang, event, events, topicQuestions: (topic) => mod.topicQuestions(topic, lang) });
-    setQuestions(qs); setQNum(0); setChosen(null); setAnswers([]); setShowReview(false);
-    setPhase("active");
+  const startQuiz = async (id,seed=null) => {
+    setDaily(seed);
+    setFailed(false);
+    try {
+      setEventId(id); setPhase("loading");
+      const mod = await import("../constants/faq/index.js");
+      const event = events.find(x => x.id === id);
+      const qs = buildQuiz({ difficulty,seed,lang, event, events, topicQuestions: (topic) => mod.topicQuestions(topic, lang) });
+      setQuestions(qs); setQNum(0); setChosen(null); setAnswers([]); setShowReview(false);
+      setPhase("active");
+    } catch { setFailed(true); setPhase("start"); }
   };
+
+  const launched = useRef(false);
+  useEffect(()=>{
+    if(startDaily && !launched.current){
+      launched.current=true;
+      startQuiz(today.id,day);
+    }
+  },[startDaily]);
+  useEffect(()=>{
+    if(phase==="active" || phase==="results") window.scrollTo(0,0);
+  },[phase,qNum]);
 
   const q = questions[qNum];
 
   const selectOption = (idx) => {
     if (!q || chosen !== null) return;
     setChosen(idx);
+    if (Capacitor.isNativePlatform() && !window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      Haptics.impact({style:ImpactStyle.Light}).catch(()=>{});
     setAnswers(a => [...a, { question: q.question, options: q.options, correctIdx: q.correct, chosenIdx: idx, right: idx === q.correct, explanation: q.explanation }]);
   };
 
   const next = () => {
-    if (qNum + 1 >= total) { setPhase("results"); return; }
+    if (qNum + 1 >= total) { finish(eventId,score,daily===day,difficulty); setPhase("results"); return; }
     setQNum(qNum + 1); setChosen(null);
   };
 
@@ -62,6 +87,15 @@ export default function QuizScreen({ lang, events, onOpenEvent }) {
         <SectionLabel>{isHe ? "חידון" : "Quiz"}</SectionLabel>
         <h2 style={{ fontFamily:"'Comfortaa',sans-serif", fontSize:"1.7rem", marginBottom:8 }}>{tx.quizTitle}</h2>
         <p style={{ color:T.textDim, fontSize:".88rem", lineHeight:1.7, marginBottom:24 }}>{tx.quizIntro}</p>
+        <div className="hm-row hm-tools">
+          <label>{isHe?"רמת קושי ":"Difficulty "}
+            <select value={difficulty} onChange={e=>setDifficulty(Number(e.target.value))}>
+              {(isHe?["מתחילים","ביניים","מתקדמים"]:["Beginner","Intermediate","Advanced"]).map((l,i)=><option key={i} value={i}>{l}</option>)}
+            </select>
+          </label>
+          <button className="primary" onClick={()=>startQuiz(today.id,day)}>{progress.daily===day?"✓ ":""}{isHe?"חידון יומי":"Daily quiz"} · {today.name}</button>
+        </div>
+        {failed && <p role="alert">{isHe?"טעינת השאלות נכשלה. נסו שוב.":"Could not load questions. Please retry."}</p>}
         <SectionLabel>{tx.quizPickLabel}</SectionLabel>
         <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(190px,1fr))", gap:10 }}>
           {events.map(ev => (
@@ -69,7 +103,7 @@ export default function QuizScreen({ lang, events, onOpenEvent }) {
               background:T.surface, border:`1px solid ${T.border}`, borderRadius:12,
               padding:"14px 16px", cursor:"pointer", textAlign: isHe?"right":"left", fontFamily:"inherit", transition:"all .2s",
             }}>
-              <div style={{ fontSize:".88rem", fontWeight:700, color:T.text, marginBottom:4 }}>{ev.name}</div>
+              <div style={{ fontSize:".88rem", fontWeight:700, color:T.text, marginBottom:4 }}>{ev.name} {progress.best[ev.id]!=null && <small> · {progress.best[ev.id]}/12</small>}</div>
               <div style={{ fontSize:".72rem", color:T.goldDim }}>📅 {ev.year}</div>
             </button>
           ))}
@@ -89,6 +123,11 @@ export default function QuizScreen({ lang, events, onOpenEvent }) {
           <div style={{ fontSize:"3rem", marginBottom:12 }}>{emoji}</div>
           <h2 style={{ fontFamily:"'Comfortaa',sans-serif", fontSize:"1.4rem", marginBottom:8 }}>{resultLabel}</h2>
           <div style={{ fontSize:"2.5rem", fontWeight:900, color:T.gold, marginBottom:16 }}>{score}/{maxScore} · {pct}%</div>
+          {(Capacitor.isNativePlatform() || globalThis.navigator?.share) &&
+            <button className="hm-action" onClick={()=>Share.share({
+              text:isHe ? `קיבלתי ${pct}% בחידון על ${e?.name || "היסטוריה"} ב־HistoryWithBen!` :
+                `I scored ${pct}% on the ${e?.name || "history"} quiz in HistoryWithBen!`
+            }).catch(()=>{})}>{isHe?"שיתוף התוצאה":"Share score"}</button>}
           <p style={{ color:T.textDim, fontSize:".87rem", lineHeight:1.8, textAlign: isHe?"right":"left" }}>{tx.quizSummary(answers.filter(a => a.right).length, total, e?.name)}</p>
           {wrong.length > 0 && (
             <Btn onClick={() => setShowReview(v => !v)} variant="secondary" style={{ marginTop:20, width:"100%" }}>

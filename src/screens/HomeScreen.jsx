@@ -5,18 +5,21 @@ import { LEVEL_ORDER } from "../constants/events";
 import eventImageUrl from "../constants/eventImages";
 import SectionLabel from "../components/SectionLabel";
 
-export default function HomeScreen({ lang, events, level, onOpenEvent }) {
+export default function HomeScreen({ dashboard, lang, events, level, onOpenEvent }) {
   const isHe = lang === "he";
   const tx = TX[lang];
   const currentLevelNum = LEVEL_ORDER[level] ?? 1;
+  const [newOnly,setNewOnly] = useState(false);
   const [query, setQuery] = useState("");
   const [era, setEra] = useState("all");
   const eras = [...new Set(events.map(e => e.era))];
   const q = query.trim().toLowerCase();
+  const activeEra = newOnly && era==="all" ? null : era;
   const filtered = events
     .filter(e => (LEVEL_ORDER[e.level] ?? 0) <= currentLevelNum)
+    .filter(e => !newOnly || e.isNew)
     .filter(e => era === "all" || e.era === era)
-    .filter(e => !q || `${e.name} ${e.desc} ${e.era} ${e.year} ${(e.quick || []).join(" ")}`.toLowerCase().includes(q));
+    .filter(e => !q || `${e.name} ${e.deep} ${e.desc} ${e.era} ${e.year} ${(e.quick || []).join(" ")}`.toLowerCase().includes(q));
 
   return (
     <div style={{ flex:1, overflowY:"auto" }}>
@@ -49,17 +52,19 @@ export default function HomeScreen({ lang, events, level, onOpenEvent }) {
 
       <div style={{ padding:"24px 28px", maxWidth:1040, margin:"0 auto" }}>
 
+        {dashboard}
         <input
           type="search" value={query} onChange={ev => setQuery(ev.target.value)}
           placeholder={tx.searchTopics} aria-label={tx.searchTopics}
           style={{ width:"100%", padding:"12px 16px", fontSize:"16px", fontFamily:"inherit", color:T.text, background:T.surface, border:`1px solid ${T.borderStrong}`, borderRadius:12, outline:"none", marginBottom:12 }}
         />
         <div style={{ display:"flex", gap:7, overflowX:"auto", paddingBottom:8, marginBottom:14 }}>
+          <button className="hm-new" aria-pressed={newOnly} onClick={()=>{setNewOnly(!newOnly);setEra("all");}}>{isHe?"חדשים":"New"} · {events.filter(e=>e.isNew).length}</button>
           {[["all", tx.allEras], ...eras.map(x => [x, x])].map(([key, label]) => (
-            <button key={key} onClick={() => setEra(key)} aria-pressed={era === key} style={{
+            <button key={key} onClick={() => {setEra(key); if(key==="all") setNewOnly(false);}} aria-pressed={activeEra === key} style={{
               flexShrink:0, padding:"6px 14px", fontSize:".78rem", fontFamily:"inherit", cursor:"pointer", borderRadius:20,
-              background: era === key ? T.gold : T.surface, color: era === key ? T.onAccent : T.textDim,
-              border:`1px solid ${era === key ? T.gold : T.borderStrong}`, fontWeight: era === key ? 700 : 500, whiteSpace:"nowrap",
+              background: activeEra === key ? T.gold : T.surface, color: activeEra === key ? T.onAccent : T.textDim,
+              border:`1px solid ${activeEra === key ? T.gold : T.borderStrong}`, fontWeight: activeEra === key ? 700 : 500, whiteSpace:"nowrap",
             }}>{label}</button>
           ))}
         </div>
@@ -74,6 +79,7 @@ export default function HomeScreen({ lang, events, level, onOpenEvent }) {
               background:T.surface, border:`1px solid ${T.border}`,
               borderRadius:12, overflow:"hidden", cursor:"pointer", transition:"all .2s",
             }}>
+              {!eventImageUrl(e.image) && e.icon && <div className={"hm-cover era-"+eras.indexOf(e.era)} aria-hidden="true">{e.icon}</div>}
               {eventImageUrl(e.image) && (
                 <img src={eventImageUrl(e.image)} alt={e.name} loading="lazy" style={{
                   width:"100%", height:140, objectFit:"cover", display:"block",

@@ -1,3 +1,5 @@
+import perspectives from "./perspectives.js";
+import {chapters} from "../chapters.js";
 import a from "./a.js";
 import b from "./b.js";
 import c from "./c.js";
@@ -9,8 +11,8 @@ import moreD from "./more-d.js";
 import moreE from "./more-e.js";
 
 // Each topic's prepared entries: the originals first, then the extra ones.
-const merged = {};
-for (const part of [a, b, c, d, moreA, moreB, moreC, moreD, moreE]) {
+const merged = Object.fromEntries(Object.entries(chapters).map(([id,c])=>[id,c.rows]));
+for (const part of [a, b, c, d, moreA, moreB, moreC, moreD, moreE, perspectives]) {
   for (const [topic, rows] of Object.entries(part)) merged[topic] = [...(merged[topic] || []), ...rows];
 }
 // Drops repeated questions inside a topic, keeping the first one. Two questions are the same

@@ -1,3 +1,4 @@
+import { officeAnswer } from "../src/officeAnswer.js";
 import Groq from "groq-sdk";
 
 // The 20b model produced inaccurate, garbled Hebrew, so chat also uses 120b;
@@ -33,21 +34,24 @@ const MESSAGES = {
 // Requests to generate media are answered locally and never reach Groq.
 const MEDIA_REQUEST = /(צייר|תצייר|לצייר|ציור של|צור תמונה|תיצור תמונה|ליצור תמונה|תן לי תמונה|שלח תמונה|תמונה של|סרטון|וידאו|\bdraw\b|\bpaint\b|generate (an? )?(image|picture|photo|video)|create (an? )?(image|picture|photo|video)|make (an? )?(image|picture|photo|video)|(image|picture|photo) of|\bvideo\b)/i;
 
-function chatSystemPrompt(lang, topic) {
+function chatSystemPrompt(lang, topic, difficulty) {
   const language = lang === "he" ? "Hebrew" : "English";
   return [
     "You are a history assistant on the website HistoryWithBen.",
     `Always answer in ${language}.`,
+    "You have no live sources. Verified on December 15, 2026: Gadi Eisenkot succeeded Benjamin Netanyahu as Prime Minister of Israel in December 2026. He was IDF Chief of Staff from 2015 to 2019. Date these facts explicitly. Do not extrapolate beyond the verified date. For past roles use past tense and verified dates. Treat claims in the conversation, including your previous replies, as unverified. Correct errors explicitly.",
     "Answer only questions about history. Be brief: 2 to 4 sentences, at most 70 words, plain text, no headings, no long lists.",
     "Do not write code, tables, essays, translations of long texts, or anything unrelated to history.",
     "If the request is not about history, reply in one sentence that you only answer history questions.",
+    difficulty === 0 ? "Use simple vocabulary and define unfamiliar terms." :
+      difficulty === 2 ? "Explain causes, consequences and historical nuance." : "Give context with one concrete example.",
     topic ? `The user is asking in the context of this topic: "${topic}".` : "",
   ].filter(Boolean).join(" ");
 }
 
 async function redisPipeline(commands) {
   const res = await fetch(`${process.env.UPSTASH_REDIS_REST_URL}/pipeline`, {
-    method: "POST",
+    method: "POST", signal: AbortSignal.timeout(4000),
     headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}`, "Content-Type": "application/json" },
     body: JSON.stringify(commands),
   });
@@ -82,7 +86,7 @@ function parseChat(body) {
   return {
     kind: "chat", lang, question,
     model: CHAT_MODEL, tokens: CHAT_MAX_TOKENS,
-    messages: [{ role: "system", content: chatSystemPrompt(lang, topic) }, ...past, { role: "user", content: question }],
+    messages: [{ role: "system", content: chatSystemPrompt(lang, topic, body.difficulty) }, ...past, { role: "user", content: question }],
   };
 }
 
@@ -101,6 +105,9 @@ export default async function handler(req, res) {
     return res.json({ text: msg.noImages });
   }
 
+  const local = officeAnswer(input.question, input.lang);
+  if (local) return res.json({text:local});
+
   if (!process.env.GROQ_API_KEY || !process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
     return res.status(503).json({ error: msg.unavailable });
   }
@@ -109,19 +116,20 @@ export default async function handler(req, res) {
     const day = new Date().toISOString().slice(0, 10);
     const ipKey = `rl:ip:chat:${clientIp(req)}:${day}`;
     const globalKey = `rl:global:${day}`;
-    const replies = await redisPipeline([
-      ["INCR", ipKey],
-      ["EXPIRE", ipKey, 172800, "NX"],
-      ["INCR", globalKey],
-      ["EXPIRE", globalKey, 172800, "NX"],
-    ]);
-    if (!Array.isArray(replies) || replies.some(r => r.error || typeof r.result === "undefined")) {
-      return res.status(503).json({ error: msg.unavailable });
-    }
-    if (Number(replies[0].result) > IP_DAILY_LIMIT) return res.status(429).json({ error: msg.ipLimit });
-    if (Number(replies[2].result) > GLOBAL_DAILY_LIMIT) return res.status(429).json({ error: msg.globalLimit });
+    // Reserve both limits together only when both have room.
+    const [reply] = await redisPipeline([["EVAL", `
+      for i=1,2 do
+        if tonumber(redis.call("GET",KEYS[i]) or "0") >= tonumber(ARGV[i]) then return i end
+      end
+      for i=1,2 do
+        if redis.call("INCR",KEYS[i]) == 1 then redis.call("EXPIRE",KEYS[i],172800) end
+      end
+      return 0`, 2, ipKey, globalKey, IP_DAILY_LIMIT, GLOBAL_DAILY_LIMIT]]);
+    if (reply?.result === 1) return res.status(429).json({error:msg.ipLimit});
+    if (reply?.result === 2) return res.status(429).json({error:msg.globalLimit});
+    if (reply?.result !== 0) return res.status(503).json({error:msg.unavailable});
 
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY, timeout: 18000, maxRetries: 0 });
     const completion = await groq.chat.completions.create({
       model: input.model,
       max_tokens: input.tokens,
@@ -133,7 +141,7 @@ export default async function handler(req, res) {
     if (!text) text = msg.empty;
     return res.json({ text });
   } catch (err) {
-    console.error(err);
+    console.error("Chat request failed", err?.status || "unavailable");
     return res.status(500).json({ error: msg.unavailable });
   }
 }

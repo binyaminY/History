@@ -1,4 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import "./app.css";
+import Learning from "./components/Learning";
+import { readProgress, record, dayNumber } from "./progress";
+import { useState, useEffect } from "react";
 import T from "./constants/theme";
 import TX from "./constants/translations";
 import EVENTS from "./constants/events";
@@ -11,7 +14,6 @@ import QuizScreen from "./screens/QuizScreen";
 import BackgroundArt from "./components/BackgroundArt";
 import AskPopup from "./components/AskPopup";
 import SettingsPanel, { TEXT_SIZES, DEFAULT_PREFS } from "./components/SettingsPanel";
-import { PROMO_URL } from "./constants/links";
 import logoMark from "./images/logo-mark.png";
 
 const SCREENS = ["home", "timeline", "chat", "saved", "quiz"];
@@ -20,7 +22,7 @@ const SCREENS = ["home", "timeline", "chat", "saved", "quiz"];
 function parseHash() {
   const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#\/?/, "");
   const [a, b] = h.split("/");
-  if (a === "topic" && b) return { screen: "home", modal: decodeURIComponent(b) };
+  if (a === "topic" && b) return { screen: "home", modal: b };
   if (SCREENS.includes(a)) return { screen: a, modal: null };
   return { screen: "home", modal: null };
 }
@@ -31,7 +33,7 @@ export default function App() {
     try { return localStorage.getItem("hm_lang") === "en" ? "en" : "he"; } catch { return "he"; }
   });
   const level = "beginner";
-  const [screen, setScreen] = useState(() => parseHash().screen);
+  const [screen, setScreen] = useState(() => parseHash().modal ? history.state?.originScreen || "home" : parseHash().screen);
   const [saved, setSaved] = useState(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem("hm_react_saved") || "[]");
@@ -40,8 +42,32 @@ export default function App() {
   });
   const [toast, setToast] = useState("");
   const [modal, setModal] = useState(() => parseHash().modal);
-  const pushedRef = useRef(false);
-  const [chatTopic, setChatTopic] = useState(null);
+  const [progress, update] = useState(readProgress);
+  const [day, setDay] = useState(dayNumber);
+  useEffect(() => {
+    const timer = setInterval(() => setDay(dayNumber()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem("hm_progress", JSON.stringify(progress)); } catch {}
+  }, [progress]);
+  useEffect(() => {
+    if (EVENTS.en.some(e => e.id === modal)) update(p => record(p, modal, dayNumber()));
+  }, [modal]);
+  const [chatTopic, setChatTopic] = useState(() => history.state?.chatTopic || null);
+  const [lastTopic, rememberTopic] = useState(() => {
+    try { return eventsForChat(sessionStorage.getItem("hm_last_topic")); } catch { return null; }
+  });
+  function eventsForChat(id) {
+    const event=EVENTS.en.find(x=>x.id===id);
+    return event ? {id,name:event.name} : null;
+  }
+  useEffect(()=>{
+    if(screen !== "chat") return;
+    rememberTopic(chatTopic);
+    try { sessionStorage.setItem("hm_last_topic",chatTopic?.id || ""); } catch {}
+  },[screen,chatTopic]);
+  const [startDaily,setStartDaily] = useState(false);
   const [startItem, setStartItem] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [prefs, setPrefs] = useState(() => {
@@ -78,34 +104,45 @@ export default function App() {
     try { localStorage.setItem("hm_lang", lang); } catch {}
   }, [lang]);
 
-  // Browser back and forward, and links that arrive with a hash, drive the same state.
   useEffect(() => {
-    const onHash = () => {
-      const r = parseHash();
-      setModal(r.modal);
-      if (!r.modal) setScreen(r.screen);
+    const sync = () => {
+      setStartDaily(false);
+      const route = parseHash();
+      setModal(route.modal);
+      setScreen(route.modal ? history.state?.originScreen || "home" : route.screen);
+      setChatTopic(history.state?.chatTopic || null);
     };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
+    window.addEventListener("popstate", sync);
+    window.addEventListener("hashchange", sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener("hashchange", sync);
+    };
   }, []);
 
-  const go = (id) => {
+  // Keep the underlying list position when a topic opens or closes.
+  useEffect(() => {
+    window.scrollTo({top:0, behavior:"instant"});
+  }, [screen]);
+
+  const go = (id, topic = null) => {
+    setStartDaily(false);
+    if (id !== screen || modal || topic?.id !== chatTopic?.id) {
+      history.pushState({chatTopic:topic}, "", "#/" + id);
+    }
+    setChatTopic(topic);
+    setModal(null);
     setScreen(id);
-    try { window.history.replaceState(null, "", `#/${id}`); } catch {}
   };
-
-  const openModal = (id) => {
-    pushedRef.current = true;
-    window.location.hash = `/topic/${id}`;
+  const openModal = id => {
+    history.pushState({originScreen:screen,chatTopic}, "", "#/topic/" + id);
+    setModal(id);
   };
-
   const closeModal = () => {
-    if (pushedRef.current) {
-      pushedRef.current = false;
-      window.history.back();
-    } else {
+    if (history.state?.originScreen) history.back();
+    else {
       setModal(null);
-      try { window.history.replaceState(null, "", `#/${screen}`); } catch {}
+      history.replaceState(null, "", "#/" + screen);
     }
   };
 
@@ -172,10 +209,7 @@ export default function App() {
   const openEventAndGoChat = (id) => {
     const e = events.find(x => x.id === id);
     if (!e) return;
-    pushedRef.current = false;
-    setModal(null);
-    setChatTopic({ id: e.id, name: e.name });
-    go("chat");
+    go("chat", {id:e.id, name:e.name});
   };
 
   const navTabs = [
@@ -186,10 +220,21 @@ export default function App() {
     { id:"quiz", label:tx.navQuiz },
   ];
 
+  const [offline,setOffline] = useState(false);
+  useEffect(()=>{
+    const refresh = ()=>setOffline(!navigator.onLine);
+    refresh();
+    window.addEventListener("online",refresh);
+    window.addEventListener("offline",refresh);
+    return ()=>{
+      window.removeEventListener("online",refresh);
+      window.removeEventListener("offline",refresh);
+    };
+  },[]);
   const modalEvent = modal ? events.find(e => e.id === modal) : null;
 
   return (
-    <div style={{
+    <div className={screen==="chat" ? "hm-chat-page" : undefined} style={{
       background:T.bg, color:T.text,
       fontFamily: isHe ? "'Comfortaa','Nunito',sans-serif" : "'Nunito','Comfortaa',sans-serif",
       minHeight:"100vh", display:"flex", flexDirection:"column",
@@ -197,47 +242,11 @@ export default function App() {
     }}>
       <a href="#main" className="hm-skip" onClick={ev => { ev.preventDefault(); document.getElementById("main")?.focus(); }}>{isHe ? "דלג לתוכן הראשי" : "Skip to main content"}</a>
       <BackgroundArt />
-      <style>{`
-        @keyframes hm-spin { to { transform: rotate(360deg); } }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        ::-webkit-scrollbar { width: 5px; }
-        ::-webkit-scrollbar-thumb { background: var(--hm-border-strong); border-radius: 3px; }
-        button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
-        input, textarea, select { font-size: 16px; }
-        :focus-visible { outline: 3px solid var(--hm-accent); outline-offset: 2px; }
-        .hm-skip { position: absolute; top: -60px; inset-inline-start: 12px; z-index: 1000; background: var(--hm-accent); color: var(--hm-on-accent); padding: 10px 16px; border-radius: 10px; font-weight: 700; text-decoration: none; }
-        .hm-skip:focus { top: 8px; }
-        .hm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-        @media (prefers-reduced-motion: reduce) {
-          *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
-        }
-        html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-motion="reduce"] *::after {
-          animation: none !important; transition: none !important; scroll-behavior: auto !important;
-        }
-        html[data-art="off"] .hm-art { display: none !important; }
-        html[data-links="underline"] a { text-decoration: underline !important; text-underline-offset: 3px; }
-        html[data-font="readable"] body, html[data-font="readable"] body * { font-family: Arial, "Helvetica Neue", Helvetica, sans-serif !important; }
-        html[data-spacing="wide"] body * { line-height: 1.9 !important; word-spacing: .14em !important; }
-        html[data-spacing="wide"][lang="en"] body * { letter-spacing: .04em !important; }
-        html[data-focus="strong"] :focus-visible { outline: 4px solid var(--hm-accent) !important; outline-offset: 3px !important; box-shadow: 0 0 0 7px var(--hm-bg) !important; }
-        html[data-contrast="high"] body * { border-color: var(--hm-text) !important; }
-        html[data-contrast="high"] button, html[data-contrast="high"] [role="button"] { border-width: 2px !important; }
-        @media (max-width: 640px) {
-          .hm-nav { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; position: static !important; padding-top: max(10px, env(safe-area-inset-top)) !important; padding-bottom: 10px !important; }
-          .hm-tabs {
-            position: fixed !important; bottom: 0; left: 0; right: 0; z-index: 400;
-            flex-wrap: nowrap !important; gap: 0 !important; border-radius: 0 !important;
-            padding: 6px 4px calc(6px + env(safe-area-inset-bottom)) !important;
-            background: var(--hm-nav-bg) !important; border: none !important; border-top: 1px solid var(--hm-border-strong) !important;
-            box-shadow: 0 -6px 20px rgba(15,23,42,.12);
-          }
-          .hm-tabs button { flex: 1; padding: 9px 2px !important; font-size: .72rem !important; }
-          html { scroll-padding-bottom: 90px; }
-          body { padding-bottom: calc(62px + env(safe-area-inset-bottom)); }
-          .hm-fab { bottom: calc(76px + env(safe-area-inset-bottom)) !important; }
-          .hm-toast { bottom: 130px !important; }
-        }
-      `}</style>
+      {offline && <div role="status" style={{padding:"12px",textAlign:"center",background:T.accentSoft}}>
+        {isHe ? "ללא רשת · הנושאים, החידונים והשאלות המוכנות זמינים. מפות וצ׳אט AI דורשים חיבור." :
+          "Offline · Topics, quizzes and prepared questions are available. Maps and AI chat require a connection."}
+      </div>}
+
 
       <nav className="hm-nav" aria-label={tx.navAria} style={{
         display:"flex", alignItems:"center", justifyContent:"space-between",
@@ -245,7 +254,7 @@ export default function App() {
         paddingInlineStart:"max(24px, calc(24px + env(safe-area-inset-left)))",
         paddingInlineEnd:"max(24px, calc(24px + env(safe-area-inset-right)))",
         borderBottom:`1px solid ${T.border}`,
-        background:T.navBg, backdropFilter:"blur(20px)",
+        background:T.navBg,
         position:"sticky", top:0, zIndex:100, flexWrap:"wrap", gap:8,
       }}>
         <button onClick={() => { setModal(null); go("home"); setChatTopic(null); }}
@@ -256,7 +265,7 @@ export default function App() {
         </button>
         <div className="hm-tabs" style={{ display:"flex", gap:3, background:T.surface2, border:`1px solid ${T.border}`, borderRadius:11, padding:3, flexWrap:"wrap", justifyContent:"center" }}>
           {navTabs.map(tab => (
-            <button key={tab.id} aria-current={screen===tab.id ? "page" : undefined} onClick={() => { go(tab.id); setChatTopic(null); }} style={{
+            <button key={tab.id} aria-current={screen===tab.id ? "page" : undefined} onClick={() => go(tab.id,tab.id==="chat" ? lastTopic : null)} style={{
               padding:"6px 13px", borderRadius:8, border:"none",
               background: screen===tab.id ? T.gold : "transparent",
               color: screen===tab.id ? T.onAccent : T.textDim,
@@ -266,13 +275,6 @@ export default function App() {
           ))}
         </div>
         <div style={{ display:"flex", alignItems:"center", gap:8 }}>
-          <a href={PROMO_URL} target="_blank" rel="noopener noreferrer" aria-label={tx.promoAria} style={{
-            display:"inline-flex", alignItems:"center", gap:6, whiteSpace:"nowrap",
-            background:T.gold, color:T.onAccent, borderRadius:20, padding:"6px 14px",
-            fontSize:".79rem", fontWeight:700, textDecoration:"none", fontFamily:"inherit",
-          }}>
-            <span aria-hidden="true">▶</span>{tx.promo}
-          </a>
           <button onClick={() => setSettingsOpen(true)} aria-haspopup="dialog" aria-expanded={settingsOpen}
             aria-label={isHe ? "הגדרות נגישות והצגה" : "Accessibility and display settings"} style={{
             background:T.surface2, border:`1px solid ${T.borderStrong}`, borderRadius:20,
@@ -287,11 +289,11 @@ export default function App() {
       </nav>
 
       <main id="main" tabIndex={-1} style={{ flex:1, display:"flex", flexDirection:"column", outline:"none", position:"relative", zIndex:1 }}>
-      {screen === "home" && <HomeScreen lang={lang} events={events} level={level} onOpenEvent={openModal} />}
+      {screen === "home" && <HomeScreen dashboard={<Learning {...{lang,events,progress,day}} open={openModal} dailyQuiz={()=>{go("quiz"); setStartDaily(true);}} />} lang={lang} events={events} level={level} onOpenEvent={openModal} />}
       {screen === "timeline" && <TimelineScreen lang={lang} events={events} level={level} onOpenEvent={openModal} />}
-      {screen === "chat" && <ChatScreen key={lang + (chatTopic?.id || "")} lang={lang} topic={chatTopic && { ...chatTopic, name: events.find(x => x.id === chatTopic.id)?.name || chatTopic.name }} onClearTopic={() => setChatTopic(null)} events={events} startItem={startItem} onStartConsumed={() => setStartItem(null)} />}
-      {screen === "saved" && <SavedScreen lang={lang} events={events} saved={saved} onRemove={removeItem} />}
-      {screen === "quiz" && <QuizScreen lang={lang} events={events} onOpenEvent={openModal} />}
+      {screen === "chat" && <ChatScreen key={lang + (chatTopic?.id || "")} lang={lang} topic={chatTopic && { ...chatTopic, name: events.find(x => x.id === chatTopic.id)?.name || chatTopic.name }} onClearTopic={() => go("chat")} events={events} startItem={startItem} onStartConsumed={() => setStartItem(null)} />}
+      {screen === "saved" && <SavedScreen lang={lang} events={events} onOpenEvent={openModal} saved={saved} onRemove={removeItem} />}
+      {screen === "quiz" && <QuizScreen startDaily={startDaily} key={lang} day={day} progress={progress} finish={(id,score,daily,difficulty)=>update(p=>record(p,id,dayNumber(),score,daily,difficulty))} lang={lang} events={events} onOpenEvent={openModal} />}
       </main>
 
       {modalEvent && (
@@ -305,7 +307,7 @@ export default function App() {
         />
       )}
 
-      <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} isHe={isHe}
+      <SettingsPanel events={events} open={settingsOpen} onClose={() => setSettingsOpen(false)} isHe={isHe}
         prefs={prefs} setPref={setPref} themePref={themePref} setThemePref={setThemePref} onReset={resetPrefs} />
 
       <AskPopup
@@ -313,7 +315,7 @@ export default function App() {
         events={events}
         enabled={screen !== "chat" && screen !== "quiz" && !modal}
         onPick={item => { setStartItem(item); setChatTopic(null); go("chat"); }}
-        onOpenChat={() => { setChatTopic(null); go("chat"); }}
+        onOpenChat={() => go("chat",lastTopic)}
       />
 
       <div className="hm-sr" role="status" aria-live="polite">{toast}</div>

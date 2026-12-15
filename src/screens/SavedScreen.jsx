@@ -2,7 +2,7 @@ import T from "../constants/theme";
 import TX from "../constants/translations";
 import SectionLabel from "../components/SectionLabel";
 
-export default function SavedScreen({ lang, events = [], saved, onRemove }) {
+export default function SavedScreen({ lang, events = [], saved, onOpenEvent, onRemove }) {
   const isHe = lang === "he";
   const tx = TX[lang];
   return (
@@ -23,9 +23,9 @@ export default function SavedScreen({ lang, events = [], saved, onRemove }) {
           <div key={item.id} style={{ background:T.surface, border:`1px solid ${T.border}`, borderRadius:11, padding:"15px 17px", marginBottom:10, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
             <div>
               <div style={{ fontSize:".69rem", color:T.goldDim, fontWeight:600, letterSpacing:".08em", textTransform:"uppercase", marginBottom:3 }}>{ev ? tx.typeEvent : item.type}</div>
-              <div style={{ fontSize:".86rem", color:T.text }}>{name}</div>
+              {ev ? <button className="hm-link" onClick={()=>onOpenEvent(ev.id)}>{name}</button> : name}
             </div>
-            <button onClick={() => onRemove(i)} style={{ background:"none", border:"none", color:T.textMuted, cursor:"pointer", fontSize:".95rem" }}>🗑</button>
+            <button aria-label={(isHe ? "הסרה של " : "Remove ") + name} onClick={() => onRemove(i)} style={{ background:"none", border:"none", color:T.textMuted, cursor:"pointer", fontSize:".95rem" }}>🗑</button>
           </div>
           );
         })}

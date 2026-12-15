@@ -1,3 +1,4 @@
+import {startYear} from "../places";
 import { useState } from "react";
 import T, { isDark } from "../constants/theme";
 import TX, { tagLabel } from "../constants/translations";
@@ -25,15 +26,6 @@ const DARK_SHIFT = {
   "#2563eb": "#60a5fa", "#dc2626": "#f87171", "#0891b2": "#22d3ee",
 };
 
-function extractSortYear(yearStr) {
-  const str = String(yearStr);
-  const isBCE = /לפנה"ס|BC/i.test(str);
-  const match = str.match(/\b(\d{4})\b/) || str.match(/\d+/);
-  if (!match) return 0;
-  const year = parseInt(match[1] ?? match[0]);
-  return isBCE ? -year : year;
-}
-
 const ERA_ORDER = {
   "עולם עתיק": 0, "ימי הביניים": 1, "המאה ה-15–16": 2, "המאה ה-18": 3, "המאה ה-19": 4, "המאה ה-20": 5, "המאה ה-21": 6,
   "Ancient World": 0, "Middle Ages": 1, "15th–16th Century": 2, "18th Century": 3, "19th Century": 4, "20th Century": 5, "21st Century": 6,
@@ -55,7 +47,7 @@ export default function TimelineScreen({ lang, events, level, onOpenEvent }) {
   const currentLevelNum = LEVEL_ORDER[level] ?? 1;
   const items = [...events]
     .filter(e => (LEVEL_ORDER[e.level]??0) <= currentLevelNum && (filter==="all" || e.tags.includes(filter)))
-    .sort((a,b) => extractSortYear(a.year) - extractSortYear(b.year));
+    .sort((a,b) => startYear(a.id,events) - startYear(b.id,events));
 
   const grouped = items.reduce((acc, e) => {
     if (!acc[e.era]) acc[e.era] = [];

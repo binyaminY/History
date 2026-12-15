@@ -1,3 +1,4 @@
+import EVENTS from "../constants/events";
 import SUBHEADS from "../constants/subheads";
 import { useState, useEffect, useRef } from "react";
 import T from "../constants/theme";
@@ -8,6 +9,20 @@ export default function EventModal({ event: e, lang, isHe, onClose, onSave, onAs
   const [questions, setQuestions] = useState([]);
   const [openId, setOpenId] = useState(null);
   const [showAllQ, setShowAllQ] = useState(false);
+  const [reading,setReading] = useState(false);
+  const [speechError,setSpeechError] = useState(false);
+  useEffect(()=>()=>window.speechSynthesis?.cancel(),[e.id,lang]);
+  function read(){
+    window.speechSynthesis.cancel();
+    if(reading){ setReading(false); return; }
+    const speech = new SpeechSynthesisUtterance(e.name + ". " + (e.deep || e.desc));
+    speech.lang = isHe ? "he-IL" : "en-US";
+    speech.onend = ()=>setReading(false);
+    speech.onerror = ev=>{ setReading(false); if(!["interrupted","canceled"].includes(ev.error)) setSpeechError(true); };
+    setSpeechError(false);
+    setReading(true);
+    window.speechSynthesis.speak(speech);
+  }
   const closeRef = useRef(null);
   const dialogRef = useRef(null);
 
@@ -81,6 +96,13 @@ export default function EventModal({ event: e, lang, isHe, onClose, onSave, onAs
 
         <div style={{ padding:"24px 28px" }}>
           {/* Extended summary as one plain text bubble */}
+          <div className="hm-tools hm-row">
+            {"speechSynthesis" in window && <button onClick={read}>{reading?(isHe?"עצירה":"Stop"):(isHe?"הקראה":"Read aloud")}</button>}
+            {speechError && <span role="alert">{isHe?"אין קול זמין":"Voice unavailable"}</span>}
+            <span>{isHe?"לקריאה נוספת":"Further reading"}</span>
+            <a target="_blank" rel="noreferrer" href={"https://"+lang+".wikipedia.org/wiki/Special:Search?search="+encodeURIComponent(e.name.split(" — ")[0])}>{isHe?"ויקיפדיה":"Wikipedia"}</a>
+            <a target="_blank" rel="noreferrer" href={"https://www.britannica.com/search?query="+encodeURIComponent(EVENTS.en.find(x=>x.id===e.id).name.split(" — ")[0])}>Britannica</a>
+          </div>
           {e.deep && (
             <div style={{ background:T.surface2, border:`1px solid ${T.border}`, borderRadius:12, padding:"18px 20px", marginBottom:16 }}>
               <div style={{ fontSize:".9rem", color:T.textDim, lineHeight:1.95, whiteSpace:"pre-line" }}>

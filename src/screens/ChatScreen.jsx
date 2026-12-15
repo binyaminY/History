@@ -1,3 +1,4 @@
+import { officeAnswer } from "../officeAnswer";
 import { useState, useEffect, useRef, useMemo } from "react";
 import T from "../constants/theme";
 import TX from "../constants/translations";
@@ -27,12 +28,20 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
   const isHe = lang === "he";
   const tx = TX[lang];
   const [faq, setFaq] = useState(null);
-  const [messages, setMessages] = useState([]);
-  const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const cacheKey = "hm_chat_" + lang + "_" + (topic?.id || "general");
+  const [messages, setMessages] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem(cacheKey) || "[]").filter(m=>typeof m?.text === "string"); }
+    catch { return []; }
+  });
+  useEffect(() => {
+    if (loading) return;
+    try { sessionStorage.setItem(cacheKey, JSON.stringify(messages.slice(-40))); } catch {}
+  }, [messages, cacheKey, loading]);
+  const [input, setInput] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [asked, setAsked] = useState(() => new Set());
-  const endRef = useRef(null);
+  const threadRef = useRef(null);
   const inputRef = useRef(null);
 
   // The prepared questions load only when the chat is opened.
@@ -42,8 +51,11 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
     return () => { active = false; };
   }, []);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior:"smooth" }); }, [messages]);
-  useEffect(() => { inputRef.current?.focus(); }, [topic]);
+  useEffect(() => {
+    const thread = threadRef.current;
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }, [messages, faq]);
+  useEffect(() => { inputRef.current?.focus({preventScroll:true}); }, [topic]);
 
   const topicName = (id) => events.find(e => e.id === id)?.name || "";
 
@@ -69,9 +81,11 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
     setInput("");
   };
 
+  const consumed = useRef(null);
   // A question picked in the pop-up is answered as soon as the chat opens.
   useEffect(() => {
-    if (!startItem) return;
+    if (!startItem || startItem === consumed.current) return;
+    consumed.current = startItem;
     answerPrepared(startItem);
     onStartConsumed?.();
   }, [startItem]);
@@ -80,11 +94,26 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
     const question = (text ?? input).trim().slice(0, MAX_QUESTION);
     if (!question || loading) return;
 
+    const local = officeAnswer(question, lang);
+    if (local) {
+      setMessages(m => [...m, {role:"user", text:question}, {role:"ai", text:local, prepared:true}]);
+      setInput("");
+      return;
+    }
+
     // A typed question that fully matches a prepared one is answered locally, without the AI.
     if (faq && faq.queryWordCount(question) >= 2) {
       const [best] = faq.searchQuestions(question, lang, topic?.id || null);
       if (best && best.score >= 1) { answerPrepared(best); return; }
     }
+
+    if (!navigator.onLine) {
+      window.alert(isHe ? "אין חיבור לרשת. אפשר לבחור שאלה מוכנה." : "Offline. Choose a prepared question.");
+      return;
+    }
+    if (!window.confirm(isHe ?
+      "כדי לקבל תשובת AI נשלח דרך השרת שלנו ל־Groq את השאלה, עד ארבע הודעות קודמות, הנושא, השפה ורמת הקושי. אל תכללו מידע אישי. התשובה עשויה להיות שגויה. לשלוח?" :
+      "Send your question, up to four previous messages, topic, language and difficulty via our server to Groq for an AI answer? Avoid personal details. Answers may be incorrect.")) return;
 
     const history = messages
       .filter(m => !m.error && !m.loading)
@@ -131,7 +160,7 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
       )}
 
       {faq && (
-        <div style={{ padding:"10px 20px", borderBottom:`1px solid ${T.border}`, background:T.surface, flexShrink:0 }}>
+        <div style={{ maxHeight:"24dvh", overflowY:"auto", padding:"10px 20px", borderBottom:`1px solid ${T.border}`, background:T.surface, flexShrink:0 }}>
           <div style={{ maxWidth:640, margin:"0 auto" }}>
             <div style={label}>{topic ? tx.preparedLabel : tx.popularLabel}</div>
             <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
@@ -150,7 +179,8 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
         </div>
       )}
 
-      <div style={{ flex:1, overflowY:"auto", padding:"20px 26px", display:"flex", flexDirection:"column", gap:13 }}>
+      <div ref={threadRef} className="hm-thread" style={{ flex:1, overflowY:"auto", padding:"20px 26px", display:"flex", flexDirection:"column", gap:13 }}>
+        {messages.length > 0 && <button className="hm-link" disabled={loading} onClick={()=>{setMessages([]); setAsked(new Set());}}>{isHe?"ניקוי השיחה בלשונית זו":"Clear chat in this tab"}</button>}
         {messages.length === 0 && (
           <div style={{ display:"flex", flexDirection:"column", alignItems:"center", textAlign:"center", padding:"20px 10px", maxWidth:640, margin:"0 auto", width:"100%" }}>
             <div style={{ fontSize:"2.2rem", marginBottom:12 }}>🤖</div>
@@ -164,7 +194,7 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
         )}
 
         {messages.map((msg, i) => (
-          <div key={i} style={{ maxWidth:640, alignSelf: msg.role==="user" ? (isHe?"flex-start":"flex-end") : (isHe?"flex-end":"flex-start") }}>
+          <div key={i} style={{ maxWidth:"min(640px, 100%)", overflowWrap:"anywhere", alignSelf: msg.role==="user" ? (isHe?"flex-start":"flex-end") : (isHe?"flex-end":"flex-start") }}>
             <div style={{
               padding:"12px 16px", fontSize:".9rem", lineHeight:1.75,
               background: msg.role==="user" ? T.gold : T.surface,
@@ -174,6 +204,7 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
                 ? (isHe ? "15px 15px 15px 4px" : "15px 15px 4px 15px")
                 : (isHe ? "15px 15px 4px 15px" : "15px 15px 15px 4px"),
             }}>
+              {msg.role === "ai" && !msg.loading && !msg.prepared && !msg.error && <small className="hm-ai">{isHe?"תשובת AI · מומלץ לאמת עובדות":"AI response · Check facts"}</small>}
               {msg.prepared && <div style={{ fontSize:".7rem", color:T.green, fontWeight:700, marginBottom:4 }}>{tx.preparedTag}</div>}
               {msg.loading
                 ? <div style={{ display:"flex", gap:8, alignItems:"center" }}><Spinner size={16}/><span style={{ fontSize:".8rem", color:T.gold }}>{tx.thinking}</span></div>
@@ -189,12 +220,11 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
             )}
           </div>
         ))}
-        <div ref={endRef} />
       </div>
 
       <div style={{ borderTop:`1px solid ${T.border}`, padding:"12px 20px", paddingBottom:"max(12px, calc(12px + env(safe-area-inset-bottom)))", background:T.surface, flexShrink:0 }}>
         {similar.length > 0 && (
-          <div style={{ maxWidth:640, margin:"0 auto 8px" }}>
+          <div style={{ maxHeight:"15dvh", overflowY:"auto", maxWidth:640, margin:"0 auto 8px" }}>
             <div style={{ ...label, marginBottom:6 }}>{tx.similarLabel}</div>
             <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
               {similar.map(item => <button key={item.id} onClick={() => answerPrepared(item)} style={smallChip}>⚡ {item.q}</button>)}

@@ -1,8 +1,13 @@
+import { VitePWA } from "vite-plugin-pwa";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), VitePWA({
+    manifest:false, injectRegister:false,
+    workbox:{globPatterns:["**/*.{html,js,css,png,jpg,webp,svg,webmanifest}"],
+      navigateFallbackDenylist:[/^\/api\//,/^\/privacy\.html/]}
+  })],
   server: {
     port: 5173,
     proxy: {

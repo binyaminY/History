@@ -1,3 +1,4 @@
+import MobileTools from "./MobileTools";
 import { useEffect, useRef } from "react";
 import T from "../constants/theme";
 
@@ -69,7 +70,7 @@ function Switch({ checked, onChange, label, hint, id }) {
   );
 }
 
-export default function SettingsPanel({ open, onClose, isHe, prefs, setPref, themePref, setThemePref, onReset }) {
+export default function SettingsPanel({ events, open, onClose, isHe, prefs, setPref, themePref, setThemePref, onReset }) {
   const s = STR[isHe ? "he" : "en"];
   const panelRef = useRef(null);
   const closeRef = useRef(null);
@@ -154,6 +155,7 @@ export default function SettingsPanel({ open, onClose, isHe, prefs, setPref, the
         <Switch id="hm-s-motion" checked={prefs.motion} onChange={v => setPref("motion", v)} label={s.motion} hint={s.motionHint} />
         <Switch id="hm-s-art" checked={prefs.art} onChange={v => setPref("art", v)} label={s.art} hint={s.artHint} />
 
+        <MobileTools events={events} he={isHe} />
         <button onClick={onReset} style={{
           marginTop:18, width:"100%", padding:"12px", borderRadius:12, cursor:"pointer", fontFamily:"inherit",
           fontWeight:700, fontSize:".9rem", background:"transparent", color:T.text, border:`1px solid ${T.borderStrong}`,

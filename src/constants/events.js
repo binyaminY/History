@@ -1,3 +1,4 @@
+import {chapterEvents} from "./chapters.js";
 export const LEVEL_COLORS = { beginner: "#52b070" };
 export const LEVEL_ORDER = { beginner: 0, intermediate: 0, advanced: 0 };
 
@@ -1214,4 +1215,5 @@ const EVENTS = {
   ]
 };
 
+for(const lang of ["he","en"]) EVENTS[lang].push(...chapterEvents(lang));
 export default EVENTS;

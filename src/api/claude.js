@@ -1,29 +1,36 @@
+import { Capacitor, CapacitorHttp } from "@capacitor/core";
 async function postChat(payload) {
-  let lastErr;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const base = import.meta.env.VITE_API_ORIGIN;
+      if (!base?.startsWith("https://")) throw Object.assign(new Error(), {
+        userMessage:payload.lang==="he"?"הצ׳אט אינו מחובר לשרת. אפשר לבחור שאלה מוכנה.":"Chat server unavailable. Choose a prepared question."
       });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 429 || res.status === 503 || res.status === 400) {
-        throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { noRetry: true, userMessage: data.error });
-      }
-      if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { userMessage: data.error });
-      if (typeof data.text !== "string") throw new Error("Empty response");
+      const {status,data} = await CapacitorHttp.post({
+        url:new URL("/api/chat",base).href, headers:{"Content-Type":"application/json"},
+        data:payload,connectTimeout:5000,readTimeout:25000
+      });
+      if(status!==200 || !data?.text) throw Object.assign(new Error(),{userMessage:data?.error});
       return data.text;
-    } catch (err) {
-      lastErr = err;
-      if (err.noRetry) break;
-      if (attempt < 1) await new Promise(r => setTimeout(r, 800));
     }
-  }
-  throw lastErr;
+    const response = await fetch("/api/chat", {
+      method:"POST", signal:controller.signal,
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)
+    });
+    const data = await response.json();
+    if (!response.ok || !data.text) throw Object.assign(new Error("Chat failed"), {userMessage:data.error});
+    return data.text;
+  } catch (error) {
+    if (controller.signal.aborted) error.userMessage = payload.lang === "he" ? "הבקשה ארכה זמן רב מדי. נסו שוב." : "Request timed out. Please try again.";
+    throw error;
+  } finally { clearTimeout(timeout); }
 }
 
 // Short history Q&A. The server owns the instructions; we only send the question.
 export function askHistoryAI({ lang, topic, question, history = [] }) {
-  return postChat({ kind: "chat", lang, topic: topic || "", question, history });
+  let difficulty = 1;
+  try { difficulty = JSON.parse(localStorage.getItem("hm_progress"))?.difficulty ?? 1; } catch {}
+  return postChat({ difficulty,kind: "chat", lang, topic: topic || "", question, history });
 }
