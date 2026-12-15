@@ -116,3 +116,10 @@ html[data-contrast="high"] button, html[data-contrast="high"] [role="button"] { 
 [dir=rtl] .hm-slides p[aria-hidden=true] {transform:translateX(-24px)}
 .hm-slides strong {display:inline-block;font-size:1.25em}
 .hm-slide-controls button {border-radius:50%;width:40px;height:40px;padding:0;color:var(--hm-accent);background:var(--hm-surface);font-weight:700}
+
+.hm-saved {list-style:none;display:grid;gap:6px}
+.hm-saved li {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hm-saved li + li {border-top:1px solid var(--hm-border);padding-top:6px}
+.hm-saved .plain {text-align:start;font-weight:700;overflow-wrap:anywhere}
+.hm-saved small {display:block;font-weight:400}
+.hm-saved .hm-remove {flex-shrink:0;font-size:.8rem;min-height:40px}

@@ -8,7 +8,6 @@ import EVENTS from "./constants/events";
 import EventModal from "./components/EventModal";
 import HomeScreen from "./screens/HomeScreen";
 import TimelineScreen from "./screens/TimelineScreen";
-import SavedScreen from "./screens/SavedScreen";
 import ChatScreen from "./screens/ChatScreen";
 import QuizScreen from "./screens/QuizScreen";
 import BackgroundArt from "./components/BackgroundArt";
@@ -16,24 +15,39 @@ import AskPopup from "./components/AskPopup";
 import SettingsPanel, { TEXT_SIZES, DEFAULT_PREFS } from "./components/SettingsPanel";
 import logoMark from "./images/logo-mark.png";
 
-const SCREENS = ["home", "timeline", "chat", "saved", "quiz"];
+const SCREENS = ["home", "timeline", "chat", "quiz"];
 
 // "#/timeline" opens a screen and "#/topic/egypt" opens a topic, so every view has its own link.
 function parseHash() {
   const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#\/?/, "");
   const [a, b] = h.split("/");
+  // Old bookmarks now open the saved panel on the home page.
+  if (a === "saved") return { screen:"home", modal:null, saved:true };
   if (a === "topic" && b) return { screen: "home", modal: b };
   if (SCREENS.includes(a)) return { screen: a, modal: null };
   return { screen: "home", modal: null };
 }
 
 
+function currentRoute() {
+  const route = parseHash();
+  if (!route.modal) return route;
+  const origin = history.state?.originScreen;
+  return {...route, screen:SCREENS.includes(origin) ? origin : "home",
+    saved:origin==="saved" || history.state?.savedOpen};
+}
+
 export default function App() {
   const [lang, setLang] = useState(() => {
     try { return localStorage.getItem("hm_lang") === "en" ? "en" : "he"; } catch { return "he"; }
   });
   const level = "beginner";
-  const [screen, setScreen] = useState(() => parseHash().modal ? history.state?.originScreen || "home" : parseHash().screen);
+  const [screen, setScreen] = useState(() => currentRoute().screen);
+  const [savedOpen, setSavedOpen] = useState(() => !!currentRoute().saved);
+  function toggleSavedPanel(show) {
+    history.replaceState(history.state, "", show ? "#/saved" : "#/home");
+    setSavedOpen(show);
+  }
   const [saved, setSaved] = useState(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem("hm_react_saved") || "[]");
@@ -121,9 +135,10 @@ export default function App() {
   useEffect(() => {
     const sync = () => {
       setStartDaily(false);
-      const route = parseHash();
+      const route = currentRoute();
       setModal(route.modal);
-      setScreen(route.modal ? history.state?.originScreen || "home" : route.screen);
+      setScreen(route.screen);
+      setSavedOpen(!!route.saved);
       setChatTopic(history.state?.chatTopic || null);
     };
     window.addEventListener("popstate", sync);
@@ -141,7 +156,8 @@ export default function App() {
 
   const go = (id, topic = null) => {
     setStartDaily(false);
-    if (id !== screen || modal || topic?.id !== chatTopic?.id) {
+    setSavedOpen(false);
+    if (id !== screen || savedOpen || modal || topic?.id !== chatTopic?.id) {
       history.pushState({chatTopic:topic}, "", "#/" + id);
     }
     setChatTopic(topic);
@@ -149,7 +165,7 @@ export default function App() {
     setScreen(id);
   };
   const openModal = id => {
-    history.pushState({originScreen:screen,chatTopic}, "", "#/topic/" + id);
+    history.pushState({originScreen:screen,chatTopic,savedOpen}, "", "#/topic/" + id);
     setModal(id);
   };
   const closeModal = () => {
@@ -231,7 +247,6 @@ export default function App() {
     { id:"home", label:tx.navExplore },
     { id:"timeline", label:tx.navTimeline },
     { id:"chat", label:tx.navChat },
-    { id:"saved", label:tx.navSaved },
     { id:"quiz", label:tx.navQuiz },
   ];
 
@@ -304,10 +319,9 @@ export default function App() {
       </nav>
 
       <main id="main" tabIndex={-1} style={{ flex:1, display:"flex", flexDirection:"column", outline:"none", position:"relative", zIndex:1 }}>
-      {screen === "home" && <HomeScreen dashboard={<Learning reduced={prefs.motion} {...{lang,events,progress,day}} open={openModal} dailyQuiz={()=>{go("quiz"); setStartDaily(true);}} />} lang={lang} events={events} level={level} onOpenEvent={openModal} />}
+      {screen === "home" && <HomeScreen dashboard={<Learning reduced={prefs.motion} {...{lang,events,progress,day,saved,savedOpen,toggleSavedPanel}} onRemove={removeItem} open={openModal} dailyQuiz={()=>{go("quiz"); setStartDaily(true);}} />} lang={lang} events={events} level={level} onOpenEvent={openModal} />}
       {screen === "timeline" && <TimelineScreen lang={lang} events={events} level={level} onOpenEvent={openModal} />}
       {screen === "chat" && <ChatScreen aiConsent={aiConsent} changeConsent={changeConsent} key={lang + (chatTopic?.id || "")} lang={lang} topic={chatTopic && { ...chatTopic, name: events.find(x => x.id === chatTopic.id)?.name || chatTopic.name }} onClearTopic={() => go("chat")} events={events} startItem={startItem} onStartConsumed={() => setStartItem(null)} />}
-      {screen === "saved" && <SavedScreen lang={lang} events={events} onOpenEvent={openModal} saved={saved} onRemove={removeItem} />}
       {screen === "quiz" && <QuizScreen startDaily={startDaily} key={lang} day={day} progress={progress} finish={(id,score,daily,difficulty)=>update(p=>record(p,id,dayNumber(),score,daily,difficulty))} lang={lang} events={events} onOpenEvent={openModal} />}
       </main>
 

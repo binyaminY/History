@@ -18,7 +18,14 @@ test("render all main views and a linked topic in both languages", async ()=>{
         window.location.hash="#/"+route;
         const markup=renderToStaticMarkup(createElement(App));
         assert.ok(markup.includes('id="main"'));
-        if(route==="home") assert.ok(markup.includes(lang==="he"?"הלמידה שלי":"My learning"));
+        const savedLabel=lang==="he"?"שמורים":"Saved";
+        assert.ok(!markup.match(/<nav[^>]*>[\s\S]*?<\/nav>/)[0].includes(savedLabel));
+        if(route==="home" || route==="saved"){
+          assert.ok(markup.includes(lang==="he"?"הלמידה שלי":"My learning"));
+          assert.ok(markup.includes('aria-controls="saved-panel"'));
+          assert.ok(markup.indexOf(savedLabel)>markup.indexOf(lang==="he"?"הישגים":"Badges"));
+          assert.equal(markup.includes(lang==="he"?"עדיין לא שמרתם אירועים":"You have not saved any events yet"),route==="saved");
+        }
         if(route.startsWith("topic/")) assert.ok(markup.includes("britannica.com"));
       }
     }

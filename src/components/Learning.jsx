@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { places, round, startYear } from "../places";
 import { dailyTopic } from "../progress";
 
+import TX from "../constants/translations";
 import {datePage,loadEvents} from "../api/today";
 
 function Today({lang,day,reduced}) {
@@ -97,9 +98,34 @@ function OrderGame({events,t}){
   </>;
 }
 
-export default function Learning({reduced,lang,events,progress:p,day,open,dailyQuiz}){
+function SavedList({lang,events,saved,open,onRemove}) {
+  const tx=TX[lang];
+  if (!saved.length) return <div role="status">
+    <strong>{tx.savedEmpty}</strong>
+    <small>{tx.savedEmptySub}</small>
+  </div>;
+  return <ul className="hm-saved" aria-label={tx.savedTitle}>
+    {saved.map((item,index)=>{
+      const event=events.find(e=>"ev-"+e.id===item.id);
+      const name=event?.name || item.name;
+      return <li key={item.id}>
+        {event ? <button className="plain" onClick={()=>open(event.id)}>
+          {name} <small>{event.year}</small>
+        </button> : <span>{name}</span>}
+        <button className="hm-remove" aria-label={(lang==="he"?"הסרה של ":"Remove ")+name}
+          onClick={()=>onRemove(index)}>{lang==="he"?"הסרה":"Remove"}</button>
+      </li>;
+    })}
+  </ul>;
+}
+
+export default function Learning({reduced,lang,events,progress:p,day,open,dailyQuiz,saved,savedOpen,toggleSavedPanel,onRemove}){
   const t=(he,en)=>lang==="he"?he:en;
   const [tool,setTool]=useState(-1);
+  function chooseTool(next) {
+    if(savedOpen) toggleSavedPanel(false);
+    setTool(!savedOpen && tool===next ? -1 : next);
+  }
   const [first,pick]=useState(p.last||"egypt");
   const [second,compare]=useState("rome");
   const [era,setEra]=useState("");
@@ -136,8 +162,17 @@ export default function Learning({reduced,lang,events,progress:p,day,open,dailyQ
       <button className="primary" onClick={dailyQuiz}>{p.daily===day?"✓ ":""}{t("חידון יומי","Daily quiz")} · {dailyTopic(events,day).name}</button>
       {review && <button onClick={()=>open(review.id)}>{t("מומלץ לחזור על","Review")} · {review.name}</button>}
     </div>
-    <div className="hm-row">{titles.map((title,i)=><button className="plain" key={i} aria-expanded={tool===i} onClick={()=>setTool(tool===i?-1:i)}>{title}</button>)}</div>
-    {tool>=0 && <div className="hm-panel">
+    <div className="hm-row">
+      {titles.map((title,i)=><button className="plain" key={i} aria-expanded={!savedOpen && tool===i} onClick={()=>chooseTool(i)}>{title}</button>)}
+      <button className="plain" aria-expanded={savedOpen} aria-controls="saved-panel"
+        onClick={()=>{setTool(-1);toggleSavedPanel(!savedOpen);}}>
+        {TX[lang].savedLabel}{saved.length>0 && <span aria-hidden="true"> · {saved.length}</span>}
+      </button>
+    </div>
+    <div id="saved-panel" hidden={!savedOpen} className="hm-panel">
+      {savedOpen && <SavedList {...{lang,events,saved,open,onRemove}}/>}
+    </div>
+    {!savedOpen && tool>=0 && <div className="hm-panel">
       {tool===0 && <>
         <select aria-label={titles[0]} value={route[0].era} onChange={e=>setEra(e.target.value)}>{eras.map(x=><option key={x}>{x}</option>)}</select>
         <p>{t("קראו לפי הסדר והשלימו חידון בכל נושא","Read in order and finish a quiz on each topic")}</p>
