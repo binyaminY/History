@@ -7,7 +7,6 @@ import TX from "./constants/translations";
 import EVENTS from "./constants/events";
 import EventModal from "./components/EventModal";
 import HomeScreen from "./screens/HomeScreen";
-import TimelineScreen from "./screens/TimelineScreen";
 import ChatScreen from "./screens/ChatScreen";
 import QuizScreen from "./screens/QuizScreen";
 import BackgroundArt from "./components/BackgroundArt";
@@ -15,9 +14,9 @@ import AskPopup from "./components/AskPopup";
 import SettingsPanel, { TEXT_SIZES, DEFAULT_PREFS } from "./components/SettingsPanel";
 import logoMark from "./images/logo-mark.png";
 
-const SCREENS = ["home", "timeline", "chat", "quiz"];
+const SCREENS = ["home", "chat", "quiz"];
 
-// "#/timeline" opens a screen and "#/topic/egypt" opens a topic, so every view has its own link.
+// "#/quiz" opens a screen and "#/topic/egypt" opens a topic, so every view has its own link.
 function parseHash() {
   const h = typeof window === "undefined" ? "" : window.location.hash.replace(/^#\/?/, "");
   const [a, b] = h.split("/");
@@ -245,7 +244,6 @@ export default function App() {
 
   const navTabs = [
     { id:"home", label:tx.navExplore },
-    { id:"timeline", label:tx.navTimeline },
     { id:"chat", label:tx.navChat },
     { id:"quiz", label:tx.navQuiz },
   ];
@@ -320,7 +318,6 @@ export default function App() {
 
       <main id="main" tabIndex={-1} style={{ flex:1, display:"flex", flexDirection:"column", outline:"none", position:"relative", zIndex:1 }}>
       {screen === "home" && <HomeScreen dashboard={<Learning reduced={prefs.motion} {...{lang,events,progress,day,saved,savedOpen,toggleSavedPanel}} onRemove={removeItem} open={openModal} dailyQuiz={()=>{go("quiz"); setStartDaily(true);}} />} lang={lang} events={events} level={level} onOpenEvent={openModal} />}
-      {screen === "timeline" && <TimelineScreen lang={lang} events={events} level={level} onOpenEvent={openModal} />}
       {screen === "chat" && <ChatScreen aiConsent={aiConsent} changeConsent={changeConsent} key={lang + (chatTopic?.id || "")} lang={lang} topic={chatTopic && { ...chatTopic, name: events.find(x => x.id === chatTopic.id)?.name || chatTopic.name }} onClearTopic={() => go("chat")} events={events} startItem={startItem} onStartConsumed={() => setStartItem(null)} />}
       {screen === "quiz" && <QuizScreen startDaily={startDaily} key={lang} day={day} progress={progress} finish={(id,score,daily,difficulty)=>update(p=>record(p,id,dayNumber(),score,daily,difficulty))} lang={lang} events={events} onOpenEvent={openModal} />}
       </main>

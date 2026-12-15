@@ -18,6 +18,8 @@ test("render all main views and a linked topic in both languages", async ()=>{
         window.location.hash="#/"+route;
         const markup=renderToStaticMarkup(createElement(App));
         assert.ok(markup.includes('id="main"'));
+        assert.doesNotMatch(markup,/ציר זמן|ציר הזמן|Timeline/);
+        if(route==="timeline") assert.ok(markup.includes(lang==="he"?"הלמידה שלי":"My learning"));
         const savedLabel=lang==="he"?"שמורים":"Saved";
         assert.ok(!markup.match(/<nav[^>]*>[\s\S]*?<\/nav>/)[0].includes(savedLabel));
         if(route==="home" || route==="saved"){
