@@ -1,3 +1,4 @@
+import { wikipedia } from "../api/wikipedia";
 import { officeAnswer } from "../officeAnswer";
 import { useState, useEffect, useRef, useMemo } from "react";
 import T from "../constants/theme";
@@ -112,8 +113,8 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
       return;
     }
     if (!window.confirm(isHe ?
-      "כדי לקבל תשובת AI נשלח דרך השרת שלנו ל־Groq את השאלה, עד ארבע הודעות קודמות, הנושא, השפה ורמת הקושי. אל תכללו מידע אישי. התשובה עשויה להיות שגויה. לשלוח?" :
-      "Send your question, up to four previous messages, topic, language and difficulty via our server to Groq for an AI answer? Avoid personal details. Answers may be incorrect.")) return;
+      "נשלח מילות חיפוש מהשאלה לוויקיפדיה. כדי לקבל תשובת AI נשלח דרך השרת שלנו ל־Groq את תקצירי החיפוש, השאלה, עד ארבע הודעות קודמות, הנושא, השפה ורמת הקושי. אל תכללו מידע אישי. התשובה עשויה להיות שגויה. לשלוח?" :
+      "Send keywords to Wikipedia and send the excerpts, your question, up to four previous messages, topic, language and difficulty via our server to Groq for an AI answer? Avoid personal details. Answers may be incorrect.")) return;
 
     const history = messages
       .filter(m => !m.error && !m.loading)
@@ -121,12 +122,13 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
       .map(m => ({ role: m.role === "user" ? "user" : "assistant", content: m.text.slice(0, HISTORY_ITEM_CHARS) }));
     setMessages(m => [...m, { role:"user", text:question }, { role:"ai", text:"", loading:true }]);
     setInput(""); setLoading(true);
+    const sources = await wikipedia(question, lang);
     try {
-      const answer = await askHistoryAI({ lang, topic: topic?.name, question, history });
+      const answer = await askHistoryAI({ lang, topic: topic?.name, question, history, sources });
       const related = faq ? faq.searchQuestions(question, lang, topic?.id || null).filter(x => x.score >= 0.34 && !asked.has(x.id)).slice(0, 3) : [];
-      setMessages(m => [...m.slice(0, -1), { role:"ai", text:answer, related }]);
+      setMessages(m => [...m.slice(0, -1), { role:"ai", text:answer, related, sources }]);
     } catch (err) {
-      setMessages(m => [...m.slice(0, -1), { role:"ai", text: err?.userMessage || tx.error, error:true }]);
+      setMessages(m => [...m.slice(0, -1), { role:"ai", text: sources.length ? (isHe ? "הצ׳אט לא זמין כרגע. אפשר לקרוא את תוצאות החיפוש בוויקיפדיה." : "Chat unavailable. Read the Wikipedia search results below.") : err?.userMessage || tx.error, error:true, sources }]);
     }
     setLoading(false);
   };
@@ -210,6 +212,17 @@ export default function ChatScreen({ lang, topic = null, onClearTopic, events = 
                 ? <div style={{ display:"flex", gap:8, alignItems:"center" }}><Spinner size={16}/><span style={{ fontSize:".8rem", color:T.gold }}>{tx.thinking}</span></div>
                 : <span dangerouslySetInnerHTML={{ __html: renderText(msg.text) }} />}
             </div>
+            {msg.sources?.length > 0 && <section style={{marginTop:8,fontSize:".85rem",lineHeight:1.6}}>
+              <strong>{isHe?"תוצאות חיפוש בוויקיפדיה":"Wikipedia search results"}</strong>
+              {msg.sources.map(source=><details key={source.id} open={msg.error || undefined}>
+                <summary style={{cursor:"pointer",color:T.gold}}>{source.title}</summary>
+                <p>{source.extract}</p>
+                <a style={{color:T.gold}} target="_blank" rel="noreferrer"
+                  href={`https://${lang}.wikipedia.org/?curid=${Number(source.id)}`}>
+                  {isHe?"לערך ולקרדיט לעורכי ויקיפדיה":"Article and Wikipedia contributors"}
+                </a> · <a style={{color:T.gold}} target="_blank" rel="noreferrer" href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+              </details>)}
+            </section>}
             {msg.related?.length > 0 && (
               <div style={{ marginTop:8 }}>
                 <div style={{ ...label, marginBottom:6 }}>{tx.relatedLabel}</div>

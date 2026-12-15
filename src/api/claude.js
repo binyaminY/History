@@ -29,8 +29,8 @@ async function postChat(payload) {
 }
 
 // Short history Q&A. The server owns the instructions; we only send the question.
-export function askHistoryAI({ lang, topic, question, history = [] }) {
+export function askHistoryAI({ lang, topic, question, history = [], sources = [] }) {
   let difficulty = 1;
   try { difficulty = JSON.parse(localStorage.getItem("hm_progress"))?.difficulty ?? 1; } catch {}
-  return postChat({ difficulty,kind: "chat", lang, topic: topic || "", question, history });
+  return postChat({ difficulty,kind: "chat", lang, topic: topic || "", question, history, sources });
 }
