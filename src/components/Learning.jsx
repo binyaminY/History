@@ -2,34 +2,34 @@ import { useState, useEffect } from "react";
 import { places, round, startYear } from "../places";
 import { dailyTopic } from "../progress";
 
-import {datePage,loadEvent} from "../api/today";
+import {datePage,loadEvents} from "../api/today";
 
-function Today({lang,day}) {
+function Today({lang,day,reduced}) {
   const he=lang==="he";
   const name=datePage(day,lang);
   const key="hm_today_"+lang;
-  const [event,setEvent]=useState(()=>{
+  const [slides,setSlides]=useState(()=>{
     try {
       const saved=JSON.parse(localStorage.getItem(key));
-      if(saved?.day===day && typeof saved.text==="string" && typeof saved.year==="string") return saved;
+      if(saved?.day===day && Array.isArray(saved.slides) && saved.slides.length && saved.slides.every(e=>typeof e?.text==="string" && typeof e.year==="string")) return saved.slides;
     } catch {}
     return null;
   });
   const [retry,setRetry]=useState(0);
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
-    if(event) return;
+    if(slides) return;
     let active=true;
     const controller=new AbortController();
     const timer=setTimeout(()=>controller.abort(),8000);
     const refresh=()=>setRetry(n=>n+1);
     window.addEventListener("online",refresh);
     setFailed(false);
-    loadEvent(day,lang,controller.signal).then(row=>{
+    loadEvents(day,lang,controller.signal).then(row=>{
       if(!active) return;
       if(!row) return setFailed(true);
-      setEvent(row);
-      try { localStorage.setItem(key,JSON.stringify({...row,day})); } catch {}
+      setSlides(row);
+      try { localStorage.setItem(key,JSON.stringify({slides:row,day})); } catch {}
     }).catch(()=>{if(active) setFailed(true)}).finally(()=>clearTimeout(timer));
     return ()=>{
       active=false;
@@ -37,14 +37,47 @@ function Today({lang,day}) {
       controller.abort();
       window.removeEventListener("online",refresh);
     };
-  },[day,lang,key,event,retry]);
-  return <article className="hm-today" aria-live="polite">
-    <h2>{he?"היום בהיסטוריה":"On this day"} · {name}</h2>
-    {event ? <p><strong>{event.year}</strong> · {event.text}</p> :
+  },[day,lang,key,slides,retry]);
+  const [index,setIndex]=useState(0);
+  const [paused,setPaused]=useState(false);
+  const [hover,setHover]=useState(false);
+  const count=slides?.length || 0;
+  const playing=count>1 && !paused && !reduced;
+  useEffect(()=>{
+    if(!playing || hover) return;
+    const id=setInterval(()=>{
+      if(!document.hidden) setIndex(i=>(i+1)%count);
+    },9000);
+    return ()=>clearInterval(id);
+  },[playing,hover,count]);
+  function move(step){
+    setPaused(true);
+    setIndex(i=>(i+step+count)%count);
+  }
+  return <article className="hm-today" aria-label={he?"היום בהיסטוריה":"On this day"}
+    onPointerEnter={e=>{if(e.pointerType==="mouse") setHover(true)}} onPointerLeave={()=>setHover(false)}
+    onFocus={e=>{if(e.target.matches(":focus-visible")) setPaused(true)}}>
+    <div className="hm-row hm-spread">
+      <h2>{he?"היום בהיסטוריה":"On this day"} · {name}</h2>
+      {count>1 && <small dir="ltr">{index+1} / {count}</small>}
+    </div>
+    {slides ? <div className="hm-slides" aria-live={playing?"off":"polite"}>
+      {slides.map((item,i)=><p key={i} aria-hidden={i!==index}>
+        <strong>{item.year}</strong> · {item.text}
+      </p>)}
+    </div> :
       failed ? <button onClick={()=>setRetry(n=>n+1)}>{he?"האירוע לא נטען · נסו שוב":"Could not load event · Retry"}</button> :
       <p>{he?"טוענים אירוע…":"Loading event…"}</p>}
-    <small><a target="_blank" rel="noreferrer" href={"https://"+lang+".wikipedia.org/wiki/"+encodeURIComponent(name.replaceAll(" ","_"))}>{he?"לאירועים נוספים בוויקיפדיה":"More events on Wikipedia"}</a>
-    {event && <> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></>}</small>
+    <div className="hm-row hm-spread">
+      {count>1 && <div className="hm-row hm-slide-controls">
+        <button aria-label={he?"האירוע הקודם":"Previous event"} onClick={()=>move(-1)}>{he?"→":"←"}</button>
+        {!reduced && <button aria-label={playing?(he?"השהיה":"Pause"):(he?"הפעלה":"Play")}
+          onClick={()=>{setHover(false);setPaused(v=>!v)}}>{playing?"Ⅱ":"▶"}</button>}
+        <button aria-label={he?"האירוע הבא":"Next event"} onClick={()=>move(1)}>{he?"←":"→"}</button>
+      </div>}
+      <small><a target="_blank" rel="noreferrer" href={"https://"+lang+".wikipedia.org/wiki/"+encodeURIComponent(name.replaceAll(" ","_"))}>{he?"מקור האירועים":"Event source"}</a>
+      {slides && <> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></>}</small>
+    </div>
   </article>;
 }
 
@@ -64,7 +97,7 @@ function OrderGame({events,t}){
   </>;
 }
 
-export default function Learning({lang,events,progress:p,day,open,dailyQuiz}){
+export default function Learning({reduced,lang,events,progress:p,day,open,dailyQuiz}){
   const t=(he,en)=>lang==="he"?he:en;
   const [tool,setTool]=useState(-1);
   const [first,pick]=useState(p.last||"egypt");
@@ -92,7 +125,7 @@ export default function Learning({lang,events,progress:p,day,open,dailyQuiz}){
     [(p.longest||streak)>=3,t("שלושה ימים ברצף","Three-day streak")]
   ];
   return <section className="hm-tools hm-learn">
-    <Today key={lang+day} {...{day,lang}}/>
+    <Today reduced={reduced} key={lang+day} {...{day,lang}}/>
     <div className="hm-row hm-spread">
       <h2>{t("הלמידה שלי","My learning")}</h2>
       <small>{streak} {t("ימים ברצף","day streak")} · {p.points} {t("נקודות","points")} · {completed}/{events.length} {t("נושאים בחידונים","topics quizzed")}</small>

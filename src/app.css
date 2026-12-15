@@ -110,3 +110,9 @@ html[data-contrast="high"] button, html[data-contrast="high"] [role="button"] { 
 .hm-today {background:var(--hm-accent-soft);border-inline-start:4px solid var(--hm-accent);padding:12px 16px;margin-bottom:16px;border-radius:12px;overflow-wrap:anywhere}
 .hm-today h2,.hm-today strong {color:var(--hm-accent)}
 .hm-today p {margin:5px 0;line-height:1.7}
+.hm-slides {display:grid;overflow:hidden;align-items:center;margin:8px 0}
+.hm-slides p {grid-area:1/1;min-width:0;transition:opacity .4s,transform .5s ease-out}
+.hm-slides p[aria-hidden=true] {opacity:0;visibility:hidden;transform:translateX(24px)}
+[dir=rtl] .hm-slides p[aria-hidden=true] {transform:translateX(-24px)}
+.hm-slides strong {display:inline-block;font-size:1.25em}
+.hm-slide-controls button {border-radius:50%;width:40px;height:40px;padding:0;color:var(--hm-accent);background:var(--hm-surface);font-weight:700}

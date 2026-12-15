@@ -304,7 +304,7 @@ export default function App() {
       </nav>
 
       <main id="main" tabIndex={-1} style={{ flex:1, display:"flex", flexDirection:"column", outline:"none", position:"relative", zIndex:1 }}>
-      {screen === "home" && <HomeScreen dashboard={<Learning {...{lang,events,progress,day}} open={openModal} dailyQuiz={()=>{go("quiz"); setStartDaily(true);}} />} lang={lang} events={events} level={level} onOpenEvent={openModal} />}
+      {screen === "home" && <HomeScreen dashboard={<Learning reduced={prefs.motion} {...{lang,events,progress,day}} open={openModal} dailyQuiz={()=>{go("quiz"); setStartDaily(true);}} />} lang={lang} events={events} level={level} onOpenEvent={openModal} />}
       {screen === "timeline" && <TimelineScreen lang={lang} events={events} level={level} onOpenEvent={openModal} />}
       {screen === "chat" && <ChatScreen aiConsent={aiConsent} changeConsent={changeConsent} key={lang + (chatTopic?.id || "")} lang={lang} topic={chatTopic && { ...chatTopic, name: events.find(x => x.id === chatTopic.id)?.name || chatTopic.name }} onClearTopic={() => go("chat")} events={events} startItem={startItem} onStartConsumed={() => setStartItem(null)} />}
       {screen === "saved" && <SavedScreen lang={lang} events={events} onOpenEvent={openModal} saved={saved} onRemove={removeItem} />}
