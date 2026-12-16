@@ -11,44 +11,47 @@ function Today({lang,day,reduced}) {
   const slides=dailyEvents(day,lang);
   const [index,setIndex]=useState(0);
   const [paused,setPaused]=useState(false);
-  const [hover,setHover]=useState(false);
+  const [hidden,setHidden]=useState(false);
   const count=slides.length;
-  const playing=count>1 && !paused && !reduced;
+  const duration=7000;
+  const playing=count>1 && !paused && !hidden;
   useEffect(()=>{
-    if(!playing || hover) return;
-    const id=setInterval(()=>{
-      if(!document.hidden) setIndex(i=>(i+1)%count);
-    },9000);
-    return ()=>clearInterval(id);
-  },[playing,hover,count]);
-  function move(step){
-    setPaused(true);
-    setIndex(i=>(i+step+count)%count);
-  }
-  return <article className="hm-today" aria-label={he?"היום בהיסטוריה":"On this day"}
-    onPointerEnter={e=>{if(e.pointerType==="mouse") setHover(true)}} onPointerLeave={()=>setHover(false)}
-    onFocus={e=>{if(e.target.matches(":focus-visible")) setPaused(true)}}>
-    <div className="hm-row hm-spread">
-      <h2>{he?"היום בהיסטוריה":"On this day"} · {name}</h2>
-      {count>1 && <small dir="ltr">{index+1} / {count}</small>}
-    </div>
+    const sync=()=>setHidden(document.hidden);
+    sync();
+    document.addEventListener("visibilitychange",sync);
+    return ()=>document.removeEventListener("visibilitychange",sync);
+  },[]);
+  useEffect(()=>{
+    if(!playing) return;
+    const timer=setTimeout(()=>setIndex(i=>(i+1)%count),duration);
+    return ()=>clearTimeout(timer);
+  },[playing,index,count]);
+
+  const title=he?"היום בהיסטוריה":"On this day";
+  return <article className="hm-today" aria-label={title} dir={he?"rtl":"ltr"}>
+    <header>
+      <h2>{title}</h2>
+      <small>{name}</small>
+    </header>
     <div className="hm-slides" aria-live={playing?"off":"polite"}>
-      {slides.map((item,i)=><p key={i} aria-hidden={i!==index}>
+      {slides.map((item,i)=><p key={item.source} aria-hidden={i!==index}>
         <strong>{item.year}</strong> · {item.text}
       </p>)}
     </div>
-    <div className="hm-row hm-spread">
-      {count>1 && <div className="hm-row hm-slide-controls">
-        <button aria-label={he?"האירוע הקודם":"Previous event"} onClick={()=>move(-1)}>{he?"→":"←"}</button>
-        {!reduced && <button aria-label={playing?(he?"השהיה":"Pause"):(he?"הפעלה":"Play")}
-          onClick={()=>{setHover(false);setPaused(v=>!v)}}>{playing?"Ⅱ":"▶"}</button>}
-        <button aria-label={he?"האירוע הבא":"Next event"} onClick={()=>move(1)}>{he?"←":"→"}</button>
-      </div>}
-      <small><a target="_blank" rel="noreferrer" href={slides[index].source}
+    <div className="hm-today-controls">
+      <a target="_blank" rel="noreferrer" href={slides[index].source}
+        onFocus={e=>{if(e.target.matches(":focus-visible")) setPaused(true)}}
         aria-label={he?"מקור הנתונים לאירוע המוצג (נפתח בלשונית חדשה)":"Data source for this event (opens in a new tab)"}>
-        {he?"מקור הנתונים":"Data source"} <span aria-hidden="true">↗</span>
-      </a></small>
+        {he?"מקור":"Source"} ↗
+      </a>
+      {count>1 && <>
+        <small dir="ltr">{index+1} / {count}</small>
+        <button aria-label={paused?(he?"הפעלה":"Play"):(he?"השהיה":"Pause")}
+          onClick={()=>setPaused(v=>!v)}>{paused?"▶":"Ⅱ"}</button>
+      </>}
     </div>
+    {playing && !reduced && <div key={index} className="hm-today-progress" aria-hidden="true"
+      style={{animationDuration:duration+"ms"}}/>}
   </article>;
 }
 
